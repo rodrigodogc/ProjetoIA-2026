@@ -30,8 +30,13 @@ void begin() {
 }
 
 void hello() {
-  Serial.printf("#HELLO {\"type\":\"hello\",\"device\":\"esp32c3-lsm6ds3\",\"fw\":\"0.3\",\"fs\":%.0f,\"lsb_g\":%.6f,\"range_g\":%.0f}\n",
+  Serial.printf("#HELLO {\"type\":\"hello\",\"device\":\"esp32c3-lsm6ds3\",\"fw\":\"0.4\",\"fs\":%.0f,\"lsb_g\":%.6f,\"range_g\":%.0f}\n",
                 FS_HZ, LSB_G, RANGE_G);
+}
+
+void estatistica(uint32_t blocos, uint32_t ruins, uint32_t i2c, uint32_t overrun) {
+  Serial.printf("#STAT blocos=%lu ruins=%lu i2c=%lu overrun=%lu\n", (unsigned long)blocos, (unsigned long)ruins,
+                (unsigned long)i2c, (unsigned long)overrun);
 }
 
 void aviso(const char *texto) {

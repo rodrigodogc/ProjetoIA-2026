@@ -15,5 +15,6 @@ void hello();                         // linha #HELLO {json} com fs, escala e fa
 void aviso(const char *texto);        // linha de texto "#ERRO ..." para o PC
 void enviar(const uint8_t *samples);  // COUNT × (int16 x,y,z): junta em quadros e escreve na serial
 void skipSeq();                       // pula um seq: o PC registra o buraco
+void estatistica(uint32_t blocos, uint32_t ruins, uint32_t i2c, uint32_t overrun);   // linha "#STAT ..." (o PC ignora)
 
 }  // namespace coletor

@@ -40,12 +40,28 @@ int fifoSamples(bool *overrun) {
 }
 
 bool readSamples(uint8_t *dst, int count) {
-  // 16 amostras = 96 B, cabe no buffer do Wire (128 B); a FIFO avança sozinha a cada byte lido.
-  return readRegs(REG_FIFO_DATA_L, dst, count * 6);
+  // A FIFO avança sozinha a cada byte lido, então ler em pedaços dá os mesmos dados. Cada pedaço cabe no FIFO de hardware
+  // do I2C (32 B), sem depender de interrupção para reabastecê-lo no meio da transação (ver configuracao.h).
+  static_assert(LEITURA_AMOSTRAS >= 1 && LEITURA_AMOSTRAS <= 16, "LEITURA_AMOSTRAS: 1 a 16");
+  for (int i = 0; i < count; i += LEITURA_AMOSTRAS) {
+    int n = count - i < LEITURA_AMOSTRAS ? count - i : LEITURA_AMOSTRAS;
+    if (!readRegs(REG_FIFO_DATA_L, dst + i * 6, n * 6)) return false;
+  }
+  return true;
+}
+
+// Defeito medido nas 8 gravações reais (coletas/): uma leitura cortada devolve 0xFFFF do ponto do corte até o FIM do bloco
+// (885 de 885 trechos terminam no fim de um bloco de 16 amostras), e a FIFO fica defasada: os eixos passam a vir girados
+// (x,y,z -> y,z,x) até o próximo evento. Como o trecho morto sempre inclui a última palavra, ela basta para detectar.
+// 0xFFFF = -1 LSB (0,12 mg) é possível num eixo sem gravidade, mas no último eixo (z) de um bloco alinhado é praticamente
+// impossível; o pior caso de um alarme falso é descartar 16 amostras boas.
+bool blocoValido(const uint8_t *dst, int count) {
+  int n = count * 6;
+  return !(dst[n - 1] == 0xFF && dst[n - 2] == 0xFF);
 }
 
 bool begin() {
-  Wire.begin(PIN_SDA, PIN_SCL, 400000);
+  Wire.begin(PIN_SDA, PIN_SCL, I2C_HZ);
   for (uint8_t a : {0x6A, 0x6B}) {    // SA0 em GND = 0x6A, em 3V3 = 0x6B
     addr = a;
     uint8_t id = 0;
