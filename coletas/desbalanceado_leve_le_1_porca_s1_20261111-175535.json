@@ -1,0 +1,152 @@
+{
+  "id": "desbalanceado_leve_le_1_porca_s1_20261111-175535",
+  "label": "desbalanceado_leve_le_1_porca",
+  "speed": "media",
+  "session": "1",
+  "notes": "",
+  "started_at": "2026-11-11T17:55:35-03:00",
+  "device": "esp32c3-lsm6ds3",
+  "fw": "0.3",
+  "fs": 1666,
+  "lsb_g": 0.000122,
+  "range_g": 4,
+  "axes": [
+    "x",
+    "y",
+    "z"
+  ],
+  "target_duration_s": 90,
+  "trim_s": 2,
+  "format": "int16 little-endian, shape (n_samples, 3) = x,y,z; g = raw * lsb_g",
+  "n_samples": 149940,
+  "duration_s": 90,
+  "stopped_by": "target",
+  "lost_packets": 24,
+  "gaps": [
+    {
+      "at_sample": 3264,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 4928,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 6080,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 10112,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 10496,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 12160,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 34368,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 37760,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 40384,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 43840,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 47040,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 49152,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 64000,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 67648,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 68736,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 72128,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 73152,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 73408,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 83584,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 90496,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 93184,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 106304,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 127744,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 148352,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    }
+  ],
+  "clipped": 0,
+  "issues": [
+    "24 pacotes perdidos"
+  ],
+  "quality": "warn"
+}

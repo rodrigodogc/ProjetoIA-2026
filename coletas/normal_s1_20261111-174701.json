@@ -1,0 +1,129 @@
+{
+  "id": "normal_s1_20261111-174701",
+  "label": "normal",
+  "speed": "media",
+  "session": "1",
+  "notes": "",
+  "started_at": "2026-11-11T17:47:01-03:00",
+  "device": "esp32c3-lsm6ds3",
+  "fw": "0.3",
+  "fs": 1666,
+  "lsb_g": 0.000122,
+  "range_g": 4,
+  "axes": [
+    "x",
+    "y",
+    "z"
+  ],
+  "target_duration_s": 90,
+  "trim_s": 2,
+  "format": "int16 little-endian, shape (n_samples, 3) = x,y,z; g = raw * lsb_g",
+  "n_samples": 149940,
+  "duration_s": 90,
+  "stopped_by": "target",
+  "lost_packets": 19,
+  "gaps": [
+    {
+      "at_sample": 25088,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 40128,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 40960,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 41024,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 41088,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 41856,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 43200,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 43392,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 52544,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 65664,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 67392,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 68416,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 72960,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 88128,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 97216,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 97728,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 98432,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 115776,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 116160,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    }
+  ],
+  "clipped": 0,
+  "issues": [
+    "19 pacotes perdidos"
+  ],
+  "quality": "warn",
+  "id_original": "normal_45hz_media_s1_20261111-174701",
+  "label_original": "normal_45hz"
+}

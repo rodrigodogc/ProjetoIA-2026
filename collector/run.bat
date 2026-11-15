@@ -22,5 +22,5 @@ if errorlevel 1 (
     exit /b 1
 )
 
-".venv\Scripts\python.exe" run.py
-pause
+".venv\Scripts\python.exe" coletor.py %*
+if errorlevel 1 pause

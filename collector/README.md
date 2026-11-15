@@ -1,92 +1,84 @@
-# Coletor de vibração
+# Coletor de vibração (PC, porta COM)
 
-Ferramenta local (Windows) para coletar dados de acelerômetro enviados por um ESP32: recebe o sinal por
-WebSocket, mostra forma de onda e espectro em tempo real e grava sessões rotuladas para treinar o modelo.
+Programa para Windows que lê o sensor (ESP32-C3 + LSM6DS3) pela **porta serial USB**, mostra forma de onda e espectro
+em tempo real, grava e salva `<id>.npy` + `<id>.json` em disco. Opcionalmente também envia para uma pasta do Google Drive.
+Roda como **um único `coletor.exe`** (~10 MB, sem instalar nada) numa janela própria.
 
-## Rodar
+## Usar
 
-Precisa de Python 3.10+ (`winget install Python.Python.3.12`). Depois, dê dois cliques em `run.bat`
-(ele cria o `.venv`, instala as dependências e inicia o servidor) e abra <http://localhost:8765>.
+1. Ligue o sensor na USB. O Windows cria uma porta COM (o programa acha sozinho a placa ESP32; o botão **Porta** troca).
+2. Abra `coletor.exe`. A pílula do topo mostra `esp32c3-lsm6ds3 · COM3` quando há dados.
+3. Preencha **Classe**, **Velocidade**, **Sessão** e clique em **Gravar**. Ao terminar, o `.npy` e o `.json` são salvos
+   em **`data\recordings\`** ao lado do `coletor.exe` (botão **Abrir pasta**). Desmarque *Salvar em disco ao terminar*
+   para só guardar na lista e salvar depois pelos botões `.npy`/`.json` de cada linha.
 
-O terminal mostra o endereço que o ESP32 deve usar, algo como `ws://192.168.0.20:8765/ws/device`.
-A porta padrão é 8765 (8000 costuma estar ocupada pelo Docker); mude com a variável `COLLECTOR_PORT`.
-Se o ESP32 não conectar, libere a porta no firewall (PowerShell como administrador):
+Se a janela mostrar *"Sem conexão com o coletor"*, o programa foi fechado. *"Porta em uso por outro programa"*: feche
+o monitor serial do PlatformIO/Arduino, que segura a COM.
 
-```powershell
-netsh advfirewall firewall add rule name="Coletor vibracao" dir=in action=allow protocol=TCP localport=8765
+Fechar a janela encerra tudo. Dados do navegador embutido (Drive, fila, formulário) ficam em
+`%LOCALAPPDATA%\ColetorVibracao`.
+
+### Executar sem o exe
+
+```
+run.bat                       # cria .venv, instala pyserial + pywebview e abre a janela
+run.bat --demo                # sensor simulado (1000 rpm), sem hardware
+run.bat --navegador           # abre no navegador em vez da janela própria
+run.bat --servidor            # só o servidor local (http://127.0.0.1:8765), para desenvolvimento
+run.bat --porta COM5 --dados D:\coleta
 ```
 
-Sem hardware, teste com o simulador (em outro terminal, dentro de `collector`):
+Opções: `--porta` (padrão: detecta o ESP32), `--dados` (pasta base; grava em `<dados>\recordings`; também vale a variável
+`COLLECTOR_DATA`), `--http` (porta HTTP local, padrão 8765).
 
-```powershell
-.venv\Scripts\python simulate.py --state unbalance --rpm 1800
+### Gerar o exe
+
+`build.bat` cria `dist\coletor.exe` (PyInstaller, um arquivo, sem console, bytecode otimizado, sem UPX, módulos não usados
+excluídos). A janela usa o **WebView2** do Windows 11 (já vem instalado), então não leva um Chromium junto.
+
+## Como funciona
+
+```
+ESP32-C3 --USB/COM--> coletor.py --WebSocket 127.0.0.1:8765/ws--> página (ui/) 
+                          |                                         FFT, gravação, .npy/.json, Drive
+                          +-- HTTP: serve ui/, /api/portas, /api/porta, /api/salvar, /api/abrir
 ```
 
-Opções: `--state normal|unbalance|looseness|stopped`, `--drop 0.02` (perde 2% dos pacotes), `--seconds 30`.
+- `coletor.py` (arquivo único): leitor da serial com ressincronização, servidor HTTP/WebSocket de biblioteca padrão,
+  janela (`pywebview`). Reabre a porta sozinho se o cabo sair e volta; DTR/RTS ficam desligados para a placa não reiniciar.
+- `ui/`: a mesma interface que antes rodava dentro do ESP (forma de onda, espectro, gravação no navegador, lista, Drive).
+  Mudou só a origem dos dados (WebSocket do coletor local), o botão **Porta** no lugar de **Rede** e o salvamento em disco.
+- A porta HTTP é **fixa (8765)**: o navegador guarda dados por endereço (inclusive a porta), então mudar a porta
+  esconde a fila do Drive e a senha. Se a 8765 estiver ocupada por outro programa, o coletor usa a próxima e avisa.
+- Só aceita pedidos de `127.0.0.1`/`localhost`; os POST exigem o cabeçalho `X-Coletor` (um site aberto no seu navegador
+  não consegue gravar arquivos por ele).
 
-## Protocolo do dispositivo — `ws://<ip-do-pc>:8765/ws/device`
+### Protocolo do sensor (serial)
 
-1. Ao conectar, enviar **uma vez** uma mensagem de texto (JSON):
+Quadro binário: `A5 5A | seq u16 | count u8 | crc8 | count × (int16 x,y,z)`, little-endian; `crc8` (polinômio 0x07) cobre
+`seq`, `count` e as amostras. O firmware manda quadros de 64 amostras (~26 por segundo). Quadro com CRC errado ou lixo
+no meio é descartado até o próximo `A5 5A` válido. Linhas de texto começam com `#`: `#HELLO {json}` (fs, escala, faixa) e
+`#ERRO ...`. O programa envia `?` para pedir o `#HELLO`.
 
-   ```json
-   {"type":"hello","device":"esp32-wroom","fw":"0.1","fs":1600,"lsb_g":0.0039,"range_g":2}
-   ```
+Perda de quadro = salto no `seq`: o firmware descarta o quadro inteiro (e conta o `seq`) se o PC não estiver lendo, então a
+perda aparece como "N perdidos" e fica registrada nos `gaps` da gravação.
 
-   `fs` é a taxa em Hz, `lsb_g` é quantos g vale 1 LSB (ADXL345 full-res: 0,0039) e `range_g` é o fundo de
-   escala (usado para detectar saturação).
+### Arquivos gravados
 
-2. Depois, mensagens **binárias** com pacotes de amostras (little-endian). Uma mensagem pode ter vários
-   pacotes concatenados:
+`<id>.npy`: int16 little-endian, formato `(n_amostras, 3)` = x, y, z; `g = valor × lsb_g`.
+`<id>.json`: `id, label, speed, session, notes, started_at, device, fw, fs, lsb_g, range_g, axes, target_duration_s, trim_s,
+format, n_samples, duration_s, stopped_by, lost_packets, gaps, clipped, issues, quality`. `id` =
+`<classe>_<velocidade>_s<sessão>_<data>-<hora>`. `quality` é `ok` ou `warn` (perda de pacotes, saturação, gravação
+interrompida, poucos dados úteis). Mesmo formato lido por `analysis/vibfeatures.py`.
 
-   | offset | tamanho | campo |
-   |---|---|---|
-   | 0 | 2 | magic `A5 5A` |
-   | 2 | 2 | `seq` uint16, +1 a cada pacote (dá a volta em 65535) |
-   | 4 | 1 | `count`, nº de amostras |
-   | 5 | 1 | reservado (0) |
-   | 6 | 6·count | `count` × (int16 x, int16 y, int16 z) |
+## Google Drive (opcional)
 
-   Os saltos em `seq` viram "pacotes perdidos" na interface e ficam registrados em cada gravação.
-   Em C++, o cabeçalho é `struct __attribute__((packed)) { uint8_t m0=0xA5, m1=0x5A; uint16_t seq; uint8_t count, rsv; }`.
+Envio automático das gravações para uma pasta do Drive via Google Apps Script: [`drive/LEIA-ME.md`](drive/LEIA-ME.md) e
+[`drive/Code.gs`](drive/Code.gs). O botão **Drive** guarda URL e senha; sem internet a gravação fica numa fila e sobe depois.
 
-3. O servidor responde com texto JSON: `{"type":"welcome",...}` ao conectar e
-   `{"type":"recording","active":true|false,"label":"..."}` quando uma gravação começa ou termina
-   (útil para acender um LED). O dispositivo pode enviar `{"type":"ping"}` e recebe `{"type":"pong"}`.
+## Testado
 
-O dispositivo transmite continuamente; gravar é decisão do servidor. Se reconectar, o servidor reinicia
-os contadores do fluxo. Só um dispositivo por vez (uma nova conexão substitui a anterior).
-
-## Dados gravados (`data/recordings/`)
-
-Cada gravação gera dois arquivos com o mesmo nome (`<classe>_<velocidade>_s<sessão>_<data-hora>`):
-
-- `.npy`: `int16`, shape `(n_amostras, 3)`, colunas x, y, z. Para g: `raw * lsb_g`.
-- `.json`: metadados (classe, velocidade, sessão, notas, `fs`, `lsb_g`, duração, `trim_s`, `gaps`
-  com os pacotes perdidos, `issues`, `quality`).
-
-```python
-import json, numpy as np
-meta = json.load(open("data/recordings/<id>.json"))
-g = np.load("data/recordings/<id>.npy").astype(np.float32) * meta["lsb_g"]
-a, b = int(meta["trim_s"] * meta["fs"]), len(g) - int(meta["trim_s"] * meta["fs"])
-g = g[a:b]          # trecho útil, sem a aceleração e a parada do motor
-```
-
-Ao treinar, divida treino/teste **por sessão** (`session`), nunca por janela, e descarte janelas que
-cruzem um `gap`. Classes e velocidades novas digitadas no formulário são salvas em `data/config.json`
-e passam a aparecer como sugestão nos campos.
-
-## API HTTP
-
-| método | rota | |
-|---|---|---|
-| GET | `/api/status` | estado do dispositivo e da gravação |
-| GET/PUT | `/api/config` | classes, velocidades, metas |
-| POST | `/api/recordings/start` | `{label, speed, session, notes, duration_s, delay_s, trim_s}` |
-| POST | `/api/recordings/stop` · `/cancel` | salva / descarta |
-| GET | `/api/recordings` | lista |
-| PATCH/DELETE | `/api/recordings/{id}` | corrige rótulo/notas · apaga |
-| GET | `/api/recordings/{id}/download` · `/preview` | `.npy` · RMS, trecho e espectro |
-| WS | `/ws/ui` | dados ao vivo para a página |
-
-Documentação interativa em <http://localhost:8765/docs>.
+Com o sensor real (COM3), janela `pywebview` e `coletor.exe` gerado: 386 quadros em 15 s, 0 perdidos, ~1660 Hz; gravação
+de 8 s salva em disco e lida com NumPy (`(13328, 3)` int16); formulário, lista e senha do Drive lembrados ao reabrir;
+troca de porta; gravação interrompida pela perda do sensor salva com aviso (`interrompida: sensor desconectou`).
+Não testado: cabo desconectado fisicamente (simulado trocando para uma porta inexistente), upload real ao Drive.

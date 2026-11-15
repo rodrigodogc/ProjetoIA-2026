@@ -1,45 +1,37 @@
 # Firmware de coleta (ESP32-C3 + LSM6DS3)
 
-O ESP serve a própria interface de coleta. O navegador mostra forma de onda e espectro, grava e baixa
-`<id>.npy` + `<id>.json` (mesmo formato de `collector/README.md`). Não precisa de PC rodando nada.
+Lê o acelerômetro e transmite as amostras brutas pela **porta serial USB** para o `collector/` no PC.
+Sem Wi-Fi: o ruído eletromagnético do motor derrubava a conexão, então o rádio nem é ligado.
 
 ## Gravar
 
 ```
-pio run -t upload      # firmware
-pio run -t uploadfs    # interface (pasta data/) na flash (LittleFS)
+pio run -t upload
 ```
 
-Depois de mexer em `data/` só o `uploadfs` é necessário.
+Não há sistema de arquivos nem bibliotecas externas. (O `pio` da extensão do VS Code fica em
+`~/.platformio/penv/Scripts/pio.exe`.)
 
-## Usar
+## Ligações
 
-- Celular/notebook no Wi-Fi **sensor-coleta** (senha em `include/configuracao.h`) e abrir <http://192.168.4.1>
-  ou <http://sensor.local>.
-- Ou pelo roteador: botão **Rede** na página grava SSID/senha na flash; o IP aparece na serial e no diálogo.
+LSM6DS3 no I2C: SDA = GPIO 8, SCL = GPIO 9, 3V3, GND, CS em 3V3 (modo I2C). Endereço 0x6A ou 0x6B (detecta sozinho).
 
-## Arquitetura
+## Funcionamento
 
-| Parte | Onde | Observação |
+| Parte | Arquivo | Observação |
 |---|---|---|
-| Página e `/api/rede` | `ESPAsyncWebServer`, porta 80 | arquivos de `data/` servidos do LittleFS |
-| Stream de amostras | `links2004/WebSockets`, porta 81 | pacotes binários de 128 amostras (~13/s) |
-| Sensor | `src/lsm6ds3.cpp` | FIFO interna, ODR 1,66 kHz, ±4 g |
-| Gravação, FFT, `.npy` | `data/app.js` (navegador) | o ESP não guarda sessões |
+| Sensor | `src/lsm6ds3.cpp` | FIFO interna, ODR 1,66 kHz, ±4 g, leitura em rajada de 16 amostras |
+| Saída serial | `src/coletor.cpp` | junta 4 leituras em um quadro de 64 amostras e escreve na USB |
+| Laço | `src/main.cpp` | esvazia a FIFO; overrun limpa a FIFO e pula um `seq` |
 
-Por que o stream não usa o `AsyncWebSocket`: em teste a fila de envio travava depois de 40–80 s (mensagens paradas
-com a janela TCP livre). Com o servidor do links2004: 150 s a 1649 Hz, 0 pacotes perdidos.
+Quadro: `A5 5A | seq u16 | count u8 | crc8 | count × (int16 x,y,z)` (little-endian, `crc8` polinômio 0x07 sobre `seq`,
+`count` e amostras). Linhas de texto começam com `#`: `#HELLO {json}` no boot e quando o PC manda `?`, `#ERRO ...` e
+`#AUTOTESTE ...` (módulo da aceleração, ~1 g parado). Detalhes em [`../../collector/README.md`](../../collector/README.md).
 
-## Celular
+- USB nativa do C3 (`-DARDUINO_USB_MODE=1 -DARDUINO_USB_CDC_ON_BOOT=1`): a "velocidade" da serial é ignorada.
+- Buffer de TX de 4 KB e timeout de escrita 0: sem PC lendo, o quadro é **descartado inteiro** (nunca trava o laço, que
+  também esvazia a FIFO). O `seq` continua contando, então o PC vê o buraco como pacote perdido.
+- Medido: 1658 Hz entregues (1666 declarados), 386 quadros em 15 s, 0 perdidos pelo coletor.
 
-A interface é responsiva: abaixo de 700 px a gravação vai para o topo, campos e botões ficam com tamanho de toque e a
-tabela de gravações vira lista de cartões. Pelo celular, o mais simples é colocar celular e sensor no mesmo roteador
-(botão **Rede**) para ter internet e falar com o sensor ao mesmo tempo.
-
-## Google Drive
-
-Envio automático e gerência das gravações numa pasta do Drive, via Google Apps Script que você publica na sua conta:
-veja [`drive/LEIA-ME.md`](drive/LEIA-ME.md) e [`drive/Code.gs`](drive/Code.gs). O botão **Drive** da página guarda URL
-e senha; sem internet a gravação fica numa fila (IndexedDB) e sobe depois.
-
-Mantenha a aba aberta e a tela ligada durante a gravação (celular com a aba em segundo plano pode atrasar o stream).
+Não abra a COM em outro programa ao mesmo tempo (o monitor serial do PlatformIO segura a porta e mostra lixo binário).
+Abrir a porta com DTR/RTS ligados reinicia a placa; o coletor abre com os dois desligados.

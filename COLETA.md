@@ -57,4 +57,4 @@ sessão 1 como na tabela, sessão 2 de trás para frente). Assim a classe não f
 ## Depois de cada gravação
 
 - Confira o selo de qualidade: tem que estar **ok**, sem pacotes perdidos. Se não estiver, regrave.
-- Guarde os arquivos `.npy` e `.json` de cada gravação, sem renomear.
+- Os arquivos `.npy` e `.json` são salvos sozinhos em `data\recordings\` ao lado do `coletor.exe` (botão **Abrir pasta**). Não renomeie.

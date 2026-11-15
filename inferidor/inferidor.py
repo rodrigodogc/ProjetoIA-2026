@@ -35,6 +35,8 @@ CONFIG = HERE / "inferidor.json"  # só guarda o último modelo escolhido pela i
 WIN_S, STEP_S = 2.0, 1.0          # janela classificada e intervalo entre classificações
 LONG_S, MIN_S = 10.0, 5.0         # trecho para achar a rotação; mínimo antes de decidir
 STALE_S = 1.5                     # sem pacotes há mais que isso = "sem dados"
+MAX_RUIM = 0.50                   # fração máxima de amostras refeitas (pacotes perdidos) numa janela para ainda classificar
+MAX_FURO_S = 2.0                  # buraco maior que isso (sensor travou/caiu): descarta o buffer em vez de inventar o sinal
 TIMELINE_S = 120
 
 # ------------------------------------------------------------------------------------------------ features
@@ -174,6 +176,7 @@ class Fluxo:
 
     def __init__(self):
         self.modelo, self.detalhes = None, {}                  # modelo = (estimador, features, classes), trocado de uma vez só
+        self.fr_ref = None                                     # rotação (Hz) em que o modelo foi treinado, se ele declarar `fr_hz`
         self.rpm, self.limiar, self.suave = 1800.0, 0.6, 3
         self.srv, self.ws, self.erro = None, None, ""
         self.linha: list[tuple[float, str]] = []              # (instante, classe) para a linha do tempo
@@ -182,7 +185,8 @@ class Fluxo:
     def zerar(self):
         self.fs, self.lsb, self.device = 1600.0, 0.0039, ""
         self.buf = np.zeros((0, 3), np.float32)
-        self.total = self.valido_de = self.proximo = 0
+        self.ruim = np.zeros(0, bool)                          # True onde a amostra foi refeita (pacote perdido)
+        self.total = self.proximo = 0
         self.last_seq = None
         self.hist: list[np.ndarray] = []
         self.lost, self.conectado, self.t_ultimo = 0, False, 0.0
@@ -210,6 +214,7 @@ class Fluxo:
         classes = [str(c) for c in model.classes_]
         det = detalhes_modelo(caminho, b, classes)
         self.modelo, self.detalhes = (model, feats, classes), det
+        self.fr_ref = float(b["fr_hz"]) if b.get("fr_hz") else None
         self.hist, self.resultado, self.linha = [], None, []
 
     # ---- servidor
@@ -257,16 +262,17 @@ class Fluxo:
                 self.ws, self.conectado, self.resultado = None, False, None
 
     def entrada(self, seq, raw):
+        n = len(raw)
         if self.last_seq is not None:
             salto = (seq - self.last_seq - 1) & 0xFFFF
-            if 0 < salto < 0x8000:                             # perdeu pacotes: a janela só vale depois daqui
+            if 0 < salto < 0x8000:                             # perdeu pacotes: refaz o buraco para manter o tempo certo
                 self.lost += salto
-                self.valido_de = self.total
+                self.refazer(salto * n)
         self.last_seq = seq
         self.t_ultimo = time.monotonic()
         fs = self.fs
-        self.buf = np.concatenate([self.buf, raw * np.float32(self.lsb)])[-int((LONG_S + WIN_S) * fs):]
-        self.total += len(raw)
+        self.juntar(raw * np.float32(self.lsb), False)
+        self.total += n
         if self.total < self.proximo:
             return
         self.proximo = self.total + int(STEP_S * fs)
@@ -274,27 +280,60 @@ class Fluxo:
             self.nota = "carregue um modelo para classificar"
         elif len(self.buf) < MIN_S * fs:
             self.nota = f"enchendo o buffer ({len(self.buf) / fs:.0f}/{MIN_S:.0f} s)"
-        elif self.total - self.valido_de < int(WIN_S * fs):
-            self.nota = "perda de pacotes: esperando uma janela limpa"
+        elif self.ruim[-int(WIN_S * fs):].mean() > MAX_RUIM:
+            self.nota = (f"perda de pacotes: {self.ruim[-int(WIN_S * fs):].mean():.0%} da janela refeita "
+                         f"(máx. {MAX_RUIM:.0%}), mantendo o último resultado")
         else:
             try:
                 self.classificar()
             except Exception as e:                             # um erro aqui não pode derrubar a conexão do sensor
                 self.nota = f"erro ao classificar: {e}"
 
+    def juntar(self, x, ruim):
+        """Acrescenta amostras ao buffer (e à máscara de refeitas), guardando só o necessário."""
+        k = int((LONG_S + WIN_S) * self.fs)
+        self.buf = np.concatenate([self.buf, x])[-k:]
+        self.ruim = np.concatenate([self.ruim, np.full(len(x), ruim)])[-k:]
+
+    def refazer(self, m):
+        """Pacotes perdidos: preenche as `m` amostras que faltam, para o buffer continuar alinhado no tempo e a janela não ser
+        jogada fora. O motor é quase periódico, então cada amostra faltante é copiada de uma ou mais rotações antes (posição
+        fracionária, interpolada); isso mantém o 1× e os harmônicos no lugar e o nível de ruído, o que uma reta entre as
+        pontas não faz. Buraco longo (sensor travado): descarta o buffer, é melhor esperar do que inventar."""
+        fs, buf = self.fs, self.buf
+        if m > MAX_FURO_S * fs:
+            self.buf, self.ruim = buf[:0], self.ruim[:0]
+            return
+        fr = self.fr_ref or (self.resultado["fr"] if self.resultado is not None else float("nan"))
+        P = fs / (fr if np.isfinite(fr) and fr > 0 else self.rpm / 60.0)       # período da rotação, em amostras
+        n0 = len(buf)
+        if n0 < 3 * P + 2:                                     # quase sem histórico: repete a última amostra
+            novo = np.repeat(buf[-1:] if n0 else np.zeros((1, 3), np.float32), m, axis=0)
+        else:
+            i = np.arange(m)
+            src = n0 + i - np.ceil((i + 1) / P) * P            # sempre dentro do que já chegou (< n0)
+            x = np.arange(n0)
+            novo = np.stack([np.interp(src, x, buf[:, a]) for a in range(3)], 1).astype(np.float32)
+        self.juntar(novo, True)
+        self.total += m
+
     def classificar(self):
         model, feats, classes = self.modelo                    # uma leitura só: a troca de modelo não pega no meio
         fs, t0 = self.fs, time.perf_counter()
         fr = estimar_fr(self.buf[-int(LONG_S * fs):], fs, self.faixa)
-        F = features(self.buf[-int(WIN_S * fs):][None], fs, fr if np.isfinite(fr) else 30.0)   # parado: fr neutro, como no treino
+        # modelo com `fr_hz` (treinado numa rotação só): usa essa rotação, como no treino; a estimada só serve de aviso.
+        # Sem `fr_hz`: usa a estimada e, com o motor parado, uma rotação neutra, como no treino.
+        fr_uso = self.fr_ref or (fr if np.isfinite(fr) else 30.0)
+        F = features(self.buf[-int(WIN_S * fs):][None], fs, fr_uso)
         self.hist = (self.hist + [model.predict_proba(np.array([[F[k][0] for k in feats]]))[0]])[-8:]
         p = np.mean([h for h in self.hist[-self.suave:] if len(h) == len(classes)], axis=0)
         k = int(p.argmax())
         classe = classes[k] if p[k] >= self.limiar else "incerto"
         rms = self.buf[-int(WIN_S * fs):].std(axis=0) * 1000
-        self.nota = ""
+        self.nota = (f"rotação {fr:.1f} Hz fora do regime do treino ({self.fr_ref:.1f} Hz): resultado não confiável"
+                     if self.fr_ref and np.isfinite(fr) and abs(fr - self.fr_ref) > 1.0 else "")
         self.resultado = {"probs": p, "classes": classes, "conf": float(p[k]), "classe": classe, "melhor": classes[k],
-                          "fr": fr, "rms_mg": rms, "ms": (time.perf_counter() - t0) * 1000, "t": time.strftime("%H:%M:%S")}
+                          "ruim": float(self.ruim[-int(WIN_S * fs):].mean()), "fr": fr, "rms_mg": rms, "ms": (time.perf_counter() - t0) * 1000, "t": time.strftime("%H:%M:%S")}
         self.linha = (self.linha + [(time.time(), classe)])[-400:]
 
 
@@ -559,6 +598,8 @@ class App(tk.Tk):
             self.after(8000, lambda: self.lbl_modelo.cget("text") == aviso and self.lbl_modelo.config(text=""))
             return
         self.lbl_modelo.config(text="", foreground=FG)
+        if self.fluxo.fr_ref:                                      # a faixa de busca do 1× passa a ser a do modelo
+            self.v_rpm.set(f"{self.fluxo.fr_ref * 60:.0f}")
         self._detalhes()
         if lembrar:
             try:
@@ -678,7 +719,8 @@ class App(tk.Tk):
         if r is not None and f.conectado:
             rot = f"{r['fr'] * 60:.0f} rpm ({r['fr']:.1f} Hz)" if np.isfinite(r["fr"]) else "sem rotação detectada"
             self.lbl_stats.config(text=f"rotação estimada  {rot}\nrms X/Y/Z  " + " / ".join(f"{v:.1f}" for v in r["rms_mg"])
-                                       + f" mg\njanela das {r['t']} · inferência {r['ms']:.0f} ms")
+                                       + f" mg\njanela das {r['t']} · inferência {r['ms']:.0f} ms"
+                                       + (f"\npacotes perdidos: {r['ruim']:.0%} da janela refeita" if r["ruim"] > 0 else ""))
         else:
             self.lbl_stats.config(text="")
 

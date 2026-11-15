@@ -1,16 +1,19 @@
 #pragma once
 #include <Arduino.h>
 
-// Servidor da interface de coleta: arquivos estáticos em LittleFS (data/) + WebSocket /ws que transmite
-// as amostras para o navegador (protocolo em collector/README.md). A gravação acontece no navegador.
+// Saída das amostras pela porta serial (USB). O PC (collector/) lê os quadros, mostra, grava e salva.
+//
+// Quadro binário: A5 5A | seq u16 | count u8 | crc8 | count × (int16 x,y,z), little-endian.
+// crc8 (polinômio 0x07) cobre seq, count e as amostras. Linhas de texto começam com '#' e terminam em '\n'.
 namespace coletor {
 
-constexpr int COUNT = 16;             // amostras por pacote
+constexpr int COUNT = 16;             // amostras por leitura da FIFO do sensor
 
-void begin();                         // sobe o AP, conecta no roteador, mDNS, HTTP e WebSocket
-void loop();                          // chamar a cada iteração: tarefas de manutenção (reconexão, clientes mortos)
-void enviar(const uint8_t *samples);  // COUNT × (int16 x,y,z) -> todos os navegadores conectados
-void skipSeq();                       // pula um seq: o navegador registra o buraco
-int  clientes();                      // navegadores conectados
+void begin();                         // abre a serial
+void loop();                          // atende pedidos do PC ('?' -> reenvia o #HELLO)
+void hello();                         // linha #HELLO {json} com fs, escala e faixa do sensor
+void aviso(const char *texto);        // linha de texto "#ERRO ..." para o PC
+void enviar(const uint8_t *samples);  // COUNT × (int16 x,y,z): junta em quadros e escreve na serial
+void skipSeq();                       // pula um seq: o PC registra o buraco
 
 }  // namespace coletor

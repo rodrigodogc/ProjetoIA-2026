@@ -5,6 +5,30 @@ elétrico (com ou sem falhas) e o envia ao coletor pelo mesmo WebSocket e protoc
 para ligar falhas e ver o sinal, e um gerador de dataset que escreve gravações no formato do coletor sem esperar o
 tempo real.
 
+## Simulador do motor real (`simulador_real.py`)
+
+Script único, calibrado com as gravações reais de `../coletas/` (8 gravações: normal e 1/2/3 porcas, lados `le` e `ld`). Conecta
+no **inferidor** (`ws://<ip>:8766/ws/device`) com o mesmo protocolo do firmware. Dê dois cliques em `run_real.bat`
+(ou `python simulador_real.py --conectar`), abra o `inferidor` com *Iniciar escuta* e clique em **Conectar**.
+
+| Controle | O que faz |
+|---|---|
+| Fonte | **Sintético calibrado** (ajustável), **gravação real reparada** ou **gravação real bruta** (com o defeito de leitura da FIFO) |
+| Lado, porcas no eixo | `le`/`ld`; 0 a 3 contínuo (entre duas classes interpola harmônicos e ruído). O rótulo "esperado" mostra a resposta certa |
+| Rotação, ganho da vibração, ganho do ruído | só no sintético; os dados reais têm uma rotação só (1362 rpm), então fora dela é extrapolação (harmônicos ∝ rpm²) |
+| Pacotes perdidos | o `seq` avança sem enviar: o inferidor vê o buraco e pula a janela |
+| Defeito de leitura | eventos por 90 s: trecho de até 16 amostras em `0xFFFF` e eixos girados até o evento seguinte (real: ≈ 35 `ld`, ≈ 190 `le`) |
+
+Como foi calibrado: reparo do defeito (mesmo da análise), janelas de 2 s limpas, regime filtrado, amplitude de cada harmônico
+1×–8× por eixo (corrigida do *scalloping* da janela Hann) e densidade espectral do resto (sem os picos). O ruído é gerado por
+síntese com sobreposição de blocos; a rotação varia ±0,15 % devagar. Conferido: com `coletas/models/modelo_real.joblib`, os 8 estados
+sintéticos são reconhecidos em 100 % das janelas e as *features* ficam a ~0,03 (log) das reais.
+
+**Limites:** só reproduz o que as 8 gravações mostram (uma sessão, uma rotação, só desbalanceamento). Acertar com ele mede
+fidelidade ao modelo treinado com os mesmos dados, não generalização para outro motor ou montagem.
+
+## Simulador físico (`motorsim`)
+
 ## Rodar
 
 Dê dois cliques em `run.bat` (cria o `.venv`, instala `numpy`, `scipy`, `websockets` e abre a janela). Com o coletor

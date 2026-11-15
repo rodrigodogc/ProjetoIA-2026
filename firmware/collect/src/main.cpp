@@ -1,23 +1,22 @@
-// Coleta: ESP32-C3 + LSM6DS3 (I2C). O ESP serve a interface (LittleFS) e transmite as amostras por
-// WebSocket para o navegador, que mostra, grava e baixa os dados (.npy + .json).
-// O sensor amostra sozinho a 1,66 kHz e guarda na FIFO; aqui só esvaziamos a FIFO em pacotes de 16
-// amostras e mandamos como estão (protocolo descrito em collector/README.md).
+// Coleta: ESP32-C3 + LSM6DS3 (I2C) -> porta serial USB -> collector/ no PC.
+// O sensor amostra sozinho a 1,66 kHz e guarda na FIFO; aqui só esvaziamos a FIFO em blocos de 16 amostras e
+// escrevemos quadros binários na serial (formato em coletor.h). Sem Wi-Fi: a antena fica desligada.
 #include <Arduino.h>
 #include "coletor.h"
 #include "lsm6ds3.h"
 
 void setup() {
-  Serial.begin(115200);
+  coletor::begin();
   delay(1000);
-  coletor::begin();                   // rede primeiro: o AP e a página sobem mesmo sem sensor
   while (!imu::begin()) {
-    Serial.println("LSM6DS3 nao encontrado: confira fios (3V3, GND, SDA, SCL) e CS em 3V3");
-    for (int i = 0; i < 200; i++) {   // ~2 s atendendo a manutenção da rede
+    coletor::aviso("LSM6DS3 nao encontrado: confira fios (3V3, GND, SDA, SCL) e CS em 3V3");
+    for (int i = 0; i < 200; i++) {   // ~2 s, ainda atendendo o '?' do PC
       coletor::loop();
       delay(10);
     }
   }
   imu::selfCheck();
+  coletor::hello();
 }
 
 void loop() {
@@ -25,10 +24,9 @@ void loop() {
 
   bool over = false;
   int samples = imu::fifoSamples(&over);
-  if (over) {                         // perdeu amostras: limpa a FIFO e pula um seq para o navegador registrar o buraco
+  if (over) {                         // perdeu amostras: limpa a FIFO e pula um seq para o PC registrar o buraco
     imu::fifoReset();
     coletor::skipSeq();
-    Serial.println("FIFO overrun");
     return;
   }
 

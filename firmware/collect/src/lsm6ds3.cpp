@@ -50,7 +50,7 @@ bool begin() {
     addr = a;
     uint8_t id = 0;
     if (!readRegs(REG_WHO_AM_I, &id, 1) || (id != 0x69 && id != 0x6A)) continue;
-    Serial.printf("LSM6DS3 em 0x%02X (WHO_AM_I=0x%02X)\n", a, id);
+    Serial.printf("#LSM6DS3 em 0x%02X (WHO_AM_I=0x%02X)\n", a, id);
     writeReg(REG_CTRL3_C, 0x01);      // reset
     delay(20);
     writeReg(REG_CTRL3_C, 0x44);      // BDU + auto-incremento de endereço
@@ -71,7 +71,7 @@ void selfCheck() {
   delay(100);
   bool over;
   if (fifoSamples(&over) < N || !readSamples(buf, N)) {
-    Serial.println("Autoteste: FIFO sem dados");
+    Serial.println("#ERRO autoteste: FIFO sem dados");
     return;
   }
   const int16_t *s = (const int16_t *)buf;
@@ -81,7 +81,7 @@ void selfCheck() {
     sum += sqrtf(x * x + y * y + z * z) * LSB_G;
   }
   float m = sum / N;
-  Serial.printf("Autoteste: |a| medio = %.2f g (esperado ~1 g)%s\n", m, (m < 0.6f || m > 1.4f) ? "  <-- SUSPEITO" : "");
+  Serial.printf("#AUTOTESTE |a| medio = %.2f g (esperado ~1 g)%s\n", m, (m < 0.6f || m > 1.4f) ? "  <-- SUSPEITO" : "");
 }
 
 }  // namespace imu

@@ -24,12 +24,28 @@ Ctrl+C no terminal.
 
 Opções de linha de comando: `--modelo arquivo.joblib`, `--porta 8766`, `--rpm 1800`, `--iniciar` (já começa escutando).
 
+## Modelo treinado numa rotação só (`fr_hz`)
+
+Se o `.joblib` traz `fr_hz` (como `modelos/modelo_real.joblib`, treinado a 22,7 Hz = 1362 rpm), o inferidor usa essa rotação nas
+*features*, como no treino, e o campo de rpm passa a ser o do modelo. A rotação estimada só serve de aviso: se ela se afastar
+mais de 1 Hz, aparece "rotação fora do regime do treino". Sem `fr_hz`, vale o comportamento antigo (rotação estimada; com o
+motor parado, uma neutra).
+
+**Atenção:** o sinal do sensor real tem o defeito de leitura da FIFO (trechos `0xFFFF` e eixos girados). O inferidor ainda
+**não repara** isso: com o defeito o resultado fica INCERTO ou errado. Dá para ver com `../simulator/simulador_real.py`
+(fonte "gravação real bruta").
+
 ## Como decide
 
 - A cada 1 s classifica a última janela de 2 s (mesmas features usadas no treino).
 - Média das últimas N probabilidades (controle *Média de janelas*) e **INCERTO** quando a maior probabilidade fica abaixo
   do *Limiar de confiança*.
-- Janelas que cruzam perda de pacotes são puladas.
+- **Perda de pacotes não derruba a classificação.** O `seq` revela quantas amostras faltaram; o inferidor as refaz no lugar certo
+  (cada amostra é copiada de uma ou mais rotações antes, o que mantém 1× e harmônicos e o nível de ruído) e marca a janela com a
+  fração refeita. Classifica enquanto a janela tiver até 50 % refeito (`MAX_RUIM`); acima disso mantém o último resultado e diz
+  por quê. Buraco maior que 2 s (`MAX_FURO_S`, sensor travado) descarta o buffer e volta a classificar após 5 s de dados novos.
+  Testado com perda aleatória e em rajadas (até 8 pacotes seguidos), 10–40 %: acerto ≈ 1,00 e ≥ 83 % das janelas classificadas
+  (antes, uma perda só inutilizava 2 s e com 3 % quase nunca classificava). Medido com sinal sintético e gravações reais repetidas.
 - Mais lento para reagir que uma janela só (2 a 3 s), em troca de menos oscilação.
 
 ## Observações

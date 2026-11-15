@@ -156,8 +156,9 @@ dialog::backdrop { background: rgba(3,6,10,.7); backdrop-filter: blur(3px); }
 /* ESP32: botão "Rede" no cabeçalho e diálogo pequeno */
 button.pill { font: inherit; font-size: 12.5px; cursor: pointer; }
 button.pill:hover { color: var(--text); }
-#dlg-net { width: min(420px, 94vw); }
-#dlg-net form { display: grid; gap: 10px; margin-top: 10px; }
+#dlg-porta { width: min(460px, 94vw); }
+#dlg-porta form { display: grid; gap: 10px; margin-top: 10px; }
+#dlg-porta select { width: 100%; }
 
 /* ---- Drive: estados da gravação ---- */
 .badge.off { background: #1a2538; color: var(--muted); }

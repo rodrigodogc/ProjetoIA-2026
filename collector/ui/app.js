@@ -234,8 +234,10 @@ const DEFAULT_LISTS = {
   speeds: ['baixa', 'media', 'alta'],
 };
 const state = { connected: false, dev: { ...DEFAULT_DEVICE }, spec: null, recs: [], countdownTotal: 1 };
-const stream = {};                            // contadores desde que o ESP conectou
-const buf = { fs: 0, cap: 0, d: [], n: 0 };
+const stream = {};                            // contadores desde que o sensor conectou
+const buf = { fs: 0, cap: 0, d: [], n: 0, total: 0 };
+const pb = { t: 0, total: 0, lag: 0 };        // reprodução suave da onda: atraso (em amostras) atrás do dado mais novo
+const LAG_S = 0.15;                           // atraso alvo: absorve as rajadas de chegada dos quadros
 let paused = false, snap = null, dirty = true;
 const view = { lo: -0.1, hi: 0.1 };
 
@@ -252,7 +254,7 @@ function ensureBuf(fs) {
   if (buf.fs === fs) return;
   buf.fs = fs; buf.cap = Math.round(fs * 10);
   buf.d = [0, 1, 2].map(() => new Float32Array(buf.cap));
-  buf.n = 0;
+  buf.n = 0; buf.total = 0;
 }
 
 function pushWave(m) {
@@ -263,7 +265,24 @@ function pushWave(m) {
     d.set(n === arr.length ? arr : arr.slice(-n), buf.cap - n);
   });
   buf.n = Math.min(buf.cap, buf.n + m.n);
-  dirty = true;
+  buf.total += m.n;
+}
+
+/* A onda rola pelo relógio, não por quadro: os quadros chegam em rajadas (~26/s) e desenhar a cada chegada faz a
+   imagem andar aos saltos. O ponto de exibição fica `lag` amostras atrás do dado mais novo e corrige a velocidade
+   (±8 %) para manter o atraso perto de LAG_S. */
+function advanceLag(fs) {
+  const now = performance.now(), max = Math.max(0, buf.n - 2);
+  if (!pb.t || now - pb.t > 500) {
+    pb.lag = Math.min(LAG_S * fs, max);
+  } else {
+    const arrived = Math.max(0, buf.total - pb.total), dt = (now - pb.t) / 1000;
+    const err = pb.lag - LAG_S * fs;
+    const k = 1 + Math.max(-0.08, Math.min(0.08, err / fs * 1.5));
+    pb.lag = Math.max(0, Math.min(max, pb.lag + arrived - dt * fs * k));
+  }
+  pb.t = now; pb.total = buf.total;
+  return pb.lag;
 }
 
 /* junta os pacotes que chegaram desde o último quadro (evita copyWithin a cada pacote) */
@@ -280,7 +299,7 @@ function flushPending() {
   pushWave({ fs: state.dev.fs, n, x, y, z });
 }
 
-/* ======================================================= pacotes do ESP */
+/* ======================================================= quadros do sensor */
 function onBinary(ab) {
   const dv = new DataView(ab);
   let off = 0;
@@ -346,7 +365,8 @@ function rateHz() {
 function drawWave() {
   const cv = $('#cv-wave'), src = paused && snap ? snap : buf;
   const sec = +$('#w-window').value, fs = src.fs || state.dev.fs;
-  const m = Math.min(src.n, Math.round(sec * fs));
+  const lag = src === snap ? snap.lag : (buf.n ? advanceLag(fs) : 0), lagI = Math.floor(lag), frac = lag - lagI;
+  const m = Math.min(src.n - lagI, Math.round(sec * fs));
   const on = AXES.map((a, i) => ({ ...a, i })).filter(a => $('#ax-' + a.k).checked);
   const base = { xmin: -sec, xmax: 0, ymin: view.lo, ymax: view.hi, ylabel: 'g', xfmt: v => v + ' s' };
   if (m < 2 || !on.length) {
@@ -356,12 +376,12 @@ function drawWave() {
   const dc = $('#w-dc').checked;
   let lo = Infinity, hi = -Infinity;
   const series = on.map(a => {
-    const raw = src.d[a.i].subarray(src.cap - m);
+    const raw = src.d[a.i].subarray(src.cap - lagI - m, src.cap - lagI);
     let mean = 0;
     if (dc) { for (let i = 0; i < m; i++) mean += raw[i]; mean /= m; }
     const y = new Float32Array(m);
     for (let i = 0; i < m; i++) { const v = raw[i] - mean; y[i] = v; if (v < lo) lo = v; if (v > hi) hi = v; }
-    return { y, x0: -m / fs, dx: 1 / fs, color: a.color };
+    return { y, x0: (frac - m) / fs, dx: 1 / fs, color: a.color };
   });
 
   const sel = $('#w-scale').value;
@@ -397,7 +417,9 @@ function drawSpec() {
 
 function frame() {
   flushPending();
-  if (dirty) { dirty = false; drawWave(); drawSpec(); }
+  const live = !paused && buf.n > 1 && performance.now() - stream.lastDataT < STALE_MS;
+  if (dirty || live) drawWave();               // ao vivo a onda redesenha todo quadro (rolagem contínua)
+  if (dirty) { dirty = false; drawSpec(); }
   requestAnimationFrame(frame);
 }
 
@@ -448,8 +470,8 @@ function recStatus() {
 function onStatus() {
   const d = state.dev, connected = state.connected, rate = rateHz();
   const stale = connected && performance.now() - stream.lastDataT > STALE_MS;
-  if (!connected) setPill('pill-dev', 'Dispositivo desconectado', 'off');
-  else setPill('pill-dev', `${d.name} · ${location.hostname}${stale ? ' · sem dados' : ''}`, 'live' + (stale ? ' warn' : ''));
+  if (!connected) setPill('pill-dev', linkText(), 'off');
+  else setPill('pill-dev', `${d.name} · ${link.porta}${stale ? ' · sem dados' : ''}`, 'live' + (stale ? ' warn' : ''));
   setPill('pill-rate', `${rate ? Math.round(rate) : '—'} / ${Math.round(d.fs)} Hz`,
     rate && Math.abs(rate - d.fs) / d.fs > .05 ? 'warn' : '');
   setPill('pill-lost', `${stream.lost} perdidos`, stream.lost ? 'bad' : '');
@@ -482,7 +504,7 @@ function updateRec(r) {
     const s = Math.floor(r.elapsed_s);
     $('.t', pill).textContent = `REC ${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
   } else if (connected) say('check', 'Pronto para gravar.');
-  else say('info', 'Conecte o dispositivo para gravar.');
+  else say('info', 'Conecte o sensor na USB para gravar.');
 }
 
 /* 'Desbalanceado Leve' -> 'desbalanceado_leve' (sem acento, só a-z0-9_) */
@@ -544,10 +566,32 @@ function makeNpy(data, n) {
   return new Blob([head, data], { type: 'application/octet-stream' });
 }
 
-function download(url, name) {
-  const a = document.createElement('a');
-  a.href = url; a.download = name;
-  document.body.append(a); a.click(); a.remove();
+/* O coletor local grava em disco (pasta de gravações). Fora dele (página aberta sem o coletor), cai no download do navegador. */
+const desk = { on: false, dados: '' };
+const api = (path, opts = {}) => fetch(path, { ...opts, headers: { 'X-Coletor': '1', ...(opts.headers || {}) } });
+
+async function saveBlob(blob, name) {
+  if (!desk.on) {
+    const a = document.createElement('a'), url = URL.createObjectURL(blob);
+    a.href = url; a.download = name;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    return null;
+  }
+  const r = await api('/api/salvar?nome=' + encodeURIComponent(name), { method: 'POST', body: blob });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.detail || 'Erro ao salvar o arquivo');
+  return j.caminho;
+}
+
+const jsonBlob = e => new Blob([e.jsonText ?? JSON.stringify(e.meta, null, 2)], { type: 'application/json' });
+
+async function saveEntry(e) {                  // .npy primeiro, .json depois: o par só existe completo com os dois
+  await saveBlob(e.npyBlob, e.meta.id + '.npy');
+  await saveBlob(jsonBlob(e), e.meta.id + '.json');
+  e.disk = true;
+  if (idb.db && e.data) idb.put({ id: e.meta.id, meta: e.meta, data: e.data, drive: e.drive, disk: true });
+  renderRecs();
 }
 
 function finishRecording(stoppedBy) {
@@ -558,7 +602,7 @@ function finishRecording(stoppedBy) {
   const duration = r.n / m.fs, useful = duration - 2 * m.trim_s;
   const lostPk = r.gaps.reduce((a, g) => a + g.lost_packets, 0);
   const issues = [];
-  if (stoppedBy === 'disconnect') issues.push('interrompida: dispositivo desconectou');
+  if (stoppedBy === 'disconnect') issues.push('interrompida: sensor desconectou');
   if (lostPk) issues.push(`${lostPk} pacotes perdidos`);
   if (r.clipped) issues.push(`${r.clipped} amostras saturadas`);
   if (useful < 10) issues.push(`poucos dados úteis (${Math.max(useful, 0).toFixed(0)} s)`);
@@ -573,6 +617,7 @@ function finishRecording(stoppedBy) {
   idb.put({ id: m.id, meta: m, data, drive: entry.drive });   // guarda no aparelho: sobrevive a recarregar a página
   if (send) driveFlush();
   toast(`Gravação salva: ${m.id}`, m.quality === 'ok' ? 'ok' : 'warn');
+  if (desk.on && ls.get('autoDisk', true)) saveEntry(entry).catch(err => toast(`Falha ao salvar em disco: ${err.message}`, 'error'));
   onStatus();
 }
 
@@ -684,16 +729,12 @@ const idb = {
 
 function makeEntry(meta, data, driveState) {
   const npyBlob = makeNpy(data, data.length / 3), jsonText = JSON.stringify(meta, null, 2);
-  return {
-    meta, data, npyBlob, jsonText, drive: driveState,
-    npyUrl: URL.createObjectURL(npyBlob), jsonUrl: URL.createObjectURL(new Blob([jsonText], { type: 'application/json' })),
-  };
+  return { meta, data, npyBlob, jsonText, drive: driveState };
 }
 
-/* depois de enviada, a gravação sai da memória do aparelho (celular não aguenta dezenas de sessões) */
+/* depois de enviada ao Drive, a gravação sai da memória (o arquivo em disco e o do Drive continuam) */
 function dropData(e) {
-  URL.revokeObjectURL(e.npyUrl); URL.revokeObjectURL(e.jsonUrl);
-  e.data = e.npyBlob = e.npyUrl = e.jsonUrl = null;
+  e.data = e.npyBlob = null;
 }
 
 async function driveFlush() {
@@ -715,7 +756,7 @@ async function driveFlush() {
         e.drive = 'erro'; e.driveErr = off ? OFFLINE : err.message;
         if (!e.driveWarned) {
           e.driveWarned = true;
-          toast(off ? 'Sem internet neste aparelho (no Wi-Fi do sensor é normal). A gravação fica guardada e sobe quando houver conexão: abra esta página pelo roteador.'
+          toast(off ? 'Sem internet neste computador. A gravação fica na fila e sobe quando houver conexão.'
                     : `Drive: ${err.message}. Vou tentar de novo.`, 'warn');
         }
         break;                                // sem internet/credencial errada: para e tenta no próximo ciclo
@@ -775,14 +816,15 @@ function renderRecs() {
     return `<tr><td>${fmtDate(r.started_at)}</td><td><span class="tag">${esc(r.label)}</span></td><td data-l="vel. ">${esc(r.speed || '—')}</td>` +
       `<td data-l="sessão ">${esc(r.session)}</td><td>${num(r.duration_s, 1)} s</td>` +
       `<td><span class="badge ${r.quality}" title="${esc(issues)}">${ico(ok ? 'check' : 'alert')}${ok ? 'OK' : 'Atenção'}</span></td>` +
+      `<td data-l="disco ">${e?.disk ? `<span class="badge ok" title="${esc(desk.dados)}">${ico('check')}salvo</span>` : '<span class="sub">—</span>'}</td>` +
       `<td><span class="badge ${stCls}" title="${esc(e?.driveErr || '')}">${ico(si)}${stText}</span></td>` +
       `<td class="notes" title="${esc(r.notes)}">${esc(r.notes)}</td>` +
       `<td class="act"><button class="lnk" data-act="view" data-id="${id}" title="Ver gráficos">${ico('eye')}Ver</button>` +
-      `<button class="lnk" data-act="npy" data-id="${id}" title="Baixar .npy">${ico('download')}.npy</button>` +
-      `<button class="lnk" data-act="json" data-id="${id}" title="Baixar metadados">${ico('download')}.json</button>` +
+      `<button class="lnk" data-act="npy" data-id="${id}" title="Salvar .npy na pasta de gravações">${ico('download')}.npy</button>` +
+      `<button class="lnk" data-act="json" data-id="${id}" title="Salvar .json na pasta de gravações">${ico('download')}.json</button>` +
       (on && st === 'local' ? `<button class="lnk" data-act="up" data-id="${id}" title="Enviar ao Drive">${ico('upload')}Drive</button>` : '') +
       `<button class="lnk del" data-act="del" data-id="${id}" title="Excluir">${ico('trash')}</button></td></tr>`;
-  }).join('') : `<tr><td class="empty" colspan="9">${ico('inbox')}Nenhuma gravação ainda. Conecte o dispositivo e clique em Gravar.</td></tr>`;
+  }).join('') : `<tr><td class="empty" colspan="10">${ico('inbox')}Nenhuma gravação ainda. Conecte o sensor e clique em Gravar.</td></tr>`;
   updateDrivePill();
 }
 
@@ -790,20 +832,18 @@ async function onRecAction(act, id) {
   const e = state.recs.find(r => r.meta.id === id);
   try {
     if (act === 'view') return await openPreview(id);
-    if (act === 'json') {
-      const meta = e ? e.meta : drive.remote.find(m => m.id === id);
-      const url = e?.jsonUrl || URL.createObjectURL(new Blob([JSON.stringify(meta, null, 2)], { type: 'application/json' }));
-      return download(url, id + '.json');
-    }
-    if (act === 'npy') {
-      if (e?.npyUrl) return download(e.npyUrl, id + '.npy');
-      const full = await entryOf(id);
-      return download(URL.createObjectURL(makeNpy(full.data, full.data.length / 3)), id + '.npy');
+    if (act === 'json' || act === 'npy') {
+      let blob;
+      if (act === 'json') blob = jsonBlob(e || { meta: drive.remote.find(m => m.id === id) });
+      else if (e?.npyBlob) blob = e.npyBlob;
+      else { const full = await entryOf(id); blob = makeNpy(full.data, full.data.length / 3); }
+      const dir = await saveBlob(blob, `${id}.${act}`);
+      return toast(dir ? `Salvo: ${dir}` : `Baixado: ${id}.${act}`, 'ok');
     }
     if (act === 'up') { e.drive = 'pendente'; await idb.put({ id, meta: e.meta, data: e.data, drive: 'pendente' }); renderRecs(); return driveFlush(); }
     if (act === 'del') {
       const onDrive = driveOn() && (e?.drive === 'enviado' || drive.remote.some(m => m.id === id));
-      if (!confirm(onDrive ? `Excluir ${id}?\nVai para a lixeira do Drive e some desta lista.` : `Remover ${id} da lista?\nArquivos já baixados não são afetados.`)) return;
+      if (!confirm(onDrive ? `Excluir ${id}?\nVai para a lixeira do Drive e some desta lista. Os arquivos em disco não são apagados.` : `Remover ${id} da lista?\nOs arquivos em disco não são apagados.`)) return;
       if (onDrive) await driveCall('delete', { id });
       if (e) { if (e.data) dropData(e); state.recs.splice(state.recs.indexOf(e), 1); idb.del(id); }
       drive.remote = drive.remote.filter(m => m.id !== id);
@@ -836,7 +876,7 @@ async function testDrive() {
   driveResult('warn', 'Testando conexão…');
   $('#dr-test').disabled = true;
   try { driveResult('ok', `Conectado à pasta "${(await driveCall('ping', {}, cfg)).folder}"`); }
-  catch (err) { driveResult('bad', semInternet(err) ? 'Sem internet neste aparelho. No Wi-Fi do sensor não há internet: use o Wi-Fi do roteador.' : err.message); }
+  catch (err) { driveResult('bad', semInternet(err) ? 'Sem internet neste computador.' : err.message); }
   finally { $('#dr-test').disabled = false; }
 }
 
@@ -863,7 +903,11 @@ function skipDrive() {                          // Drive é opcional: guarda a e
 async function restoreQueue() {               // gravações guardadas no aparelho (fila do Drive e só-locais) antes de recarregar
   idb.db = await idb.open();
   for (const r of (await idb.all()) || []) {
-    if (!state.recs.some(e => e.meta.id === r.id)) state.recs.push(makeEntry(r.meta, r.data, r.drive || 'pendente'));
+    if (!state.recs.some(e => e.meta.id === r.id)) {
+      const e = makeEntry(r.meta, r.data, r.drive || 'pendente');
+      e.disk = !!r.disk;
+      state.recs.push(e);
+    }
   }
   state.recs.sort((a, b) => new Date(b.meta.started_at) - new Date(a.meta.started_at));
   renderRecs();
@@ -933,73 +977,84 @@ async function openPreview(id) {
   requestAnimationFrame(drawPreview);
 }
 
-/* ======================================================= rede (Wi-Fi do roteador) */
-async function openNet() {
-  $('#dlg-net').showModal();
+/* ======================================================= porta do sensor */
+async function loadPortas() {
   try {
-    const n = await (await fetch('/api/rede')).json();
-    $('#net-ssid').value = n.ssid;
-    $('#net-info').textContent = (n.conectado ? `Roteador: conectado (${n.ssid}, IP ${n.ip}). ` : 'Roteador: desconectado. ') +
-      `Ponto de acesso do sensor: ${n.ap_ssid} (${n.ap_ip}).`;
-  } catch { $('#net-info').textContent = 'Não foi possível ler a configuração.'; }
+    const r = await (await api('/api/portas')).json(), sel = $('#pt-sel');
+    sel.innerHTML = '<option value="auto">Automático (detecta o ESP32)</option>' +
+      r.portas.map(p => `<option value="${esc(p.device)}">${esc(p.device)} — ${esc(p.descricao)}${p.esp ? ' ★' : ''}</option>`).join('');
+    if (r.escolhida !== 'auto' && !r.portas.some(p => p.device === r.escolhida))
+      sel.insertAdjacentHTML('beforeend', `<option value="${esc(r.escolhida)}">${esc(r.escolhida)} (não encontrada)</option>`);
+    sel.value = r.escolhida;
+    const st = r.status;
+    $('#pt-info').textContent = (st.estado === 'ok' ? `Sensor conectado em ${st.porta}. ` :
+      st.estado === 'aguardando' ? `Porta ${st.porta} aberta, aguardando dados do sensor. ` : 'Sensor não conectado. ') +
+      (st.aviso ? `${st.aviso}. ` : '') + (r.portas.some(p => p.esp) ? '★ = placa ESP32 (USB nativa).' : 'Nenhuma placa ESP32 detectada na USB.');
+  } catch { $('#pt-info').textContent = 'Não foi possível ler as portas.'; }
 }
 
-async function saveNet(e) {
+function openPorta() { $('#dlg-porta').showModal(); loadPortas(); }
+
+async function savePorta(e) {
   e.preventDefault();
-  const r = await fetch('/api/rede', { method: 'POST', body: new URLSearchParams({ ssid: $('#net-ssid').value, pass: $('#net-pass').value }) });
-  if (r.ok) { toast('Salvo na flash. Conectando ao roteador…', 'ok'); $('#dlg-net').close(); }
-  else toast((await r.json().catch(() => ({}))).detail || 'Erro ao salvar', 'error');
+  const r = await api('/api/porta', { method: 'POST', body: JSON.stringify({ porta: $('#pt-sel').value }) });
+  if (r.ok) { toast('Porta atualizada', 'ok'); $('#dlg-porta').close(); }
+  else toast((await r.json().catch(() => ({}))).detail || 'Erro ao trocar de porta', 'error');
 }
 
-/* ======================================================= conexão com o ESP */
-let devWs = null;
+/* ======================================================= conexão com o sensor (coletor local, WebSocket /ws) */
+/* A conexão da página é com o programa coletor (que lê a COM). Quem diz se o SENSOR está vivo é a mensagem
+   'status' do coletor; os quadros binários só valem enquanto o estado for 'ok'. */
+const link = { aberto: false, estado: 'sem_porta', porta: null, aviso: '' };
+
+function linkText() {
+  if (!link.aberto) return 'Sem conexão com o coletor';
+  const aviso = link.aviso ? ` · ${link.aviso}` : '';
+  if (link.estado === 'aguardando') return `Aguardando o sensor em ${link.porta}${aviso}`;
+  if (link.estado === 'erro') return link.aviso || 'Erro na porta serial';
+  return link.aviso || 'Sensor não encontrado: conecte na USB';
+}
+
+function setConnected(on) {
+  if (state.connected === on) return;
+  state.connected = on;
+  if (on) { resetStream(); toast('Sensor conectado', ''); return; }
+  toast('Sensor desconectado', 'warn');
+  if (rec) finishRecording('disconnect');
+  else if (recState === 'countdown') { recState = 'idle'; recParams = null; }
+}
 
 function connectDevice() {
-  const ws = devWs = new WebSocket(`ws://${location.hostname}:81/`);
+  const ws = new WebSocket(`ws://${location.host}/ws`);
   ws.binaryType = 'arraybuffer';
   let done = false;
-  const connectTimer = setTimeout(() => { if (ws.readyState !== WebSocket.OPEN) ws.kill(); }, 6000);   // handshake que nunca completa
   const closed = () => {
     if (done) return;
     done = true;
-    clearTimeout(connectTimer);
-    if (devWs === ws) devWs = null;
-    if (state.connected) toast('Dispositivo desconectado', 'warn');
-    state.connected = false;
-    if (rec) finishRecording('disconnect');
-    else if (recState === 'countdown') { recState = 'idle'; recParams = null; }
+    link.aberto = false;
+    setConnected(false);
     onStatus();
-    setTimeout(connectDevice, 1000);
+    setTimeout(connectDevice, 1000);          // o coletor fechou ou reiniciou: tenta de novo
   };
-  /* Conexão que morre sem aviso (ex.: o sensor trocou de rede) nunca dispara onclose: o vigia chama kill() e reconecta. */
-  ws.kill = () => { ws.onmessage = null; ws.onclose = null; try { ws.close(); } catch { /* já morta */ } closed(); };
-  ws.onopen = () => {
-    clearTimeout(connectTimer);
-    resetStream();
-    state.connected = true;
-    toast('Dispositivo conectado', '');
-    onStatus();
-  };
+  ws.onopen = () => { link.aberto = true; onStatus(); };
   ws.onclose = closed;
+  ws.onerror = () => {};
   ws.onmessage = ev => {
-    if (typeof ev.data !== 'string') return onBinary(ev.data);
+    if (typeof ev.data !== 'string') { if (state.connected) onBinary(ev.data); return; }
     let d;
     try { d = JSON.parse(ev.data); } catch { return; }
-    if (d.type !== 'hello') return;
-    state.dev = {
-      name: String(d.device ?? 'esp32').slice(0, 40), fw: String(d.fw ?? '').slice(0, 20),
-      fs: Math.min(Math.max(+d.fs || 1666, 10), 20000), lsb_g: +d.lsb_g || DEFAULT_DEVICE.lsb_g, range_g: +d.range_g || DEFAULT_DEVICE.range_g,
-    };
-    stream.lastSeq = null;
+    if (d.type === 'hello') {
+      state.dev = {
+        name: String(d.device ?? 'esp32').slice(0, 40), fw: String(d.fw ?? '').slice(0, 20),
+        fs: Math.min(Math.max(+d.fs || 1666, 10), 20000), lsb_g: +d.lsb_g || DEFAULT_DEVICE.lsb_g, range_g: +d.range_g || DEFAULT_DEVICE.range_g,
+      };
+      resetStream();
+    } else if (d.type === 'status') {
+      Object.assign(link, { estado: d.estado, porta: d.porta, aviso: d.aviso || '' });
+      setConnected(d.estado === 'ok');
+    }
     onStatus();
   };
-}
-
-/* sem pacotes por 4 s (8 s se estiver gravando) com a conexão "aberta" = conexão morta: refaz */
-function watchStream() {
-  if (!state.connected || !devWs) return;
-  const idle = performance.now() - Math.max(stream.lastDataT, stream.openT);
-  if (idle > (rec ? 8000 : 4000)) devWs.kill();
 }
 
 /* ======================================================= inicialização */
@@ -1016,7 +1071,7 @@ function init() {
   }
   $('#w-pause').onclick = e => {
     paused = !paused;
-    snap = paused ? { fs: buf.fs, cap: buf.cap, n: buf.n, d: buf.d.map(a => a.slice()) } : null;
+    snap = paused ? { fs: buf.fs, cap: buf.cap, n: buf.n, lag: pb.lag, d: buf.d.map(a => a.slice()) } : null;
     e.currentTarget.innerHTML = paused ? ico('play') + '<span>Continuar</span>' : ico('pause') + '<span>Pausar</span>';
     dirty = true;
   };
@@ -1034,9 +1089,13 @@ function init() {
   window.addEventListener('online', driveFlush);
   setInterval(driveFlush, 20000);             // tenta de novo o que ficou na fila
   setInterval(refreshRemote, 120000);         // vê gravações que outro aparelho mandou
-  $('#btn-net').onclick = openNet;
-  $('#net-close').onclick = () => $('#dlg-net').close();
-  $('#net-form').addEventListener('submit', saveNet);
+  $('#btn-porta').onclick = openPorta;
+  $('#pt-close').onclick = () => $('#dlg-porta').close();
+  $('#pt-refresh').onclick = loadPortas;
+  $('#pt-form').addEventListener('submit', savePorta);
+  $('#disk-auto').checked = ls.get('autoDisk', true);
+  $('#disk-auto').onchange = e => ls.set('autoDisk', e.target.checked);
+  $('#btn-pasta').onclick = () => api('/api/abrir', { method: 'POST' }).then(r => { if (!r.ok) toast('Não consegui abrir a pasta', 'error'); });
   $('#dlg-close').onclick = () => $('#dlg').close();
   $('#dlg').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
   $('#dlg').addEventListener('close', () => { preview = null; });
@@ -1047,9 +1106,14 @@ function init() {
   setInterval(() => {                         // 10 Hz: contador e status; espectro a 5 Hz
     if (recState === 'countdown' && performance.now() >= countdownEnd) beginRecording();
     if (++tick % 2 === 0) computeSpectrum();
-    watchStream();
     onStatus();
   }, 100);
+  fetch('/api/info').then(r => r.json()).then(i => {         // coletor local: gravação em disco
+    if (i.app === 'coletor-vibracao') { desk.on = true; desk.dados = i.dados; }
+  }).catch(() => {}).finally(() => {
+    for (const id of ['disk-opt', 'btn-pasta']) $('#' + id).hidden = !desk.on;
+    renderRecs();
+  });
   connectDevice();
   requestAnimationFrame(frame);
   restoreQueue().then(refreshRemote);

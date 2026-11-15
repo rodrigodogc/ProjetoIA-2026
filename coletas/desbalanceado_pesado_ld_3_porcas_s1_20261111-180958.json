@@ -1,0 +1,49 @@
+{
+  "id": "desbalanceado_pesado_ld_3_porcas_s1_20261111-180958",
+  "label": "desbalanceado_pesado_ld_3_porcas",
+  "speed": "media",
+  "session": "1",
+  "notes": "",
+  "started_at": "2026-11-11T18:09:58-03:00",
+  "device": "esp32c3-lsm6ds3",
+  "fw": "0.3",
+  "fs": 1666,
+  "lsb_g": 0.000122,
+  "range_g": 4,
+  "axes": [
+    "x",
+    "y",
+    "z"
+  ],
+  "target_duration_s": 90,
+  "trim_s": 2,
+  "format": "int16 little-endian, shape (n_samples, 3) = x,y,z; g = raw * lsb_g",
+  "n_samples": 149940,
+  "duration_s": 90,
+  "stopped_by": "target",
+  "lost_packets": 3,
+  "gaps": [
+    {
+      "at_sample": 16384,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 86848,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    },
+    {
+      "at_sample": 147264,
+      "lost_packets": 1,
+      "lost_samples_est": 64
+    }
+  ],
+  "clipped": 0,
+  "issues": [
+    "3 pacotes perdidos"
+  ],
+  "quality": "warn",
+  "id_original": "desbalanceado_pesado_ld_3_porca_media_s1_20261111-180958",
+  "label_original": "desbalanceado_pesado_ld_3_porca"
+}

@@ -2,8 +2,9 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Coletor de Vibração</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0e14">
+<title>Sensor de Vibração</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234cc2ff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 12h-4l-3 9L9 3l-3 9H2'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -27,7 +28,7 @@
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 2.4 17.6A2 2 0 0 0 4.1 20.6h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
   <symbol id="i-clip" viewBox="0 0 24 24"><path d="M12 21V8"/><path d="m6 14 6-6 6 6"/><path d="M5 3h14"/></symbol>
-  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0"/><path d="M5.5 12.5a10 10 0 0 1 13 0"/><path d="M9 16a5 5 0 0 1 6 0"/><path d="M12 20h.01"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z"/></symbol>
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
   <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></symbol>
@@ -41,13 +42,16 @@
   <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></symbol>
   <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/></symbol>
   <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5.5 5h13L21 13v6H3v-6z"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19a4.5 4.5 0 1 0-1-8.9A6 6 0 0 0 4.6 12 4 4 0 0 0 6 19z"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M5 20h14"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4v7h-7"/></symbol>
   <symbol id="i-radio" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M7.8 16.2a6 6 0 0 1 0-8.4"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4"/><path d="M4.9 19.1a10 10 0 0 1 0-14.2"/><path d="M19.1 4.9a10 10 0 0 1 0 14.2"/></symbol>
 </svg>
 
 <header class="top">
   <div class="brand">
     <span class="logo"><svg class="i"><use href="#i-activity"/></svg></span>
-    <span class="name">Coletor de Vibração<small>acelerômetro → dataset</small></span>
+    <span class="name">Coletor de Vibração<small>sensor USB → dataset</small></span>
   </div>
   <div class="pills">
     <span id="rec-pill" class="pill rec" hidden><span class="t"></span></span>
@@ -55,7 +59,8 @@
     <span id="pill-rate" class="pill" title="Taxa de amostragem medida / declarada pelo dispositivo"><svg class="i"><use href="#i-clock"/></svg><span class="t">— Hz</span></span>
     <span id="pill-lost" class="pill" title="Pacotes perdidos desde que o dispositivo conectou"><svg class="i"><use href="#i-alert"/></svg><span class="t">0 perdidos</span></span>
     <span id="pill-clip" class="pill" title="Amostras no limite do fundo de escala do sensor"><svg class="i"><use href="#i-clip"/></svg><span class="t">0 saturadas</span></span>
-    <span id="pill-ui" class="pill off" title="Conexão desta página com o servidor"><svg class="i"><use href="#i-wifi"/></svg><span class="t">UI</span></span>
+    <button id="btn-drive" class="pill" title="Pasta do Google Drive"><svg class="i"><use href="#i-cloud"/></svg><span class="t">Drive</span></button>
+    <button id="btn-porta" class="pill" title="Porta COM do sensor"><svg class="i"><use href="#i-plug"/></svg><span class="t">Porta</span></button>
   </div>
 </header>
 
@@ -141,7 +146,7 @@
         </div>
       </form>
       <div class="progress" id="rec-progress" hidden><div id="rec-bar"></div></div>
-      <p class="hint status" id="rec-msg"><svg class="i"><use href="#i-info"/></svg><span>Conecte o dispositivo para gravar.</span></p>
+      <p class="hint status" id="rec-msg"><svg class="i"><use href="#i-info"/></svg><span>Conecte o sensor na USB para gravar.</span></p>
     </div>
 
   </aside>
@@ -150,11 +155,11 @@
 <section class="card wide">
   <div class="card-head">
     <h2><svg class="i"><use href="#i-list"/></svg>Gravações <span class="sub" id="recs-count"></span></h2>
-    <div class="tools"><button class="btn sm" id="btn-folder" title="Abre a pasta data/recordings no Explorer"><svg class="i"><use href="#i-folder"/></svg>Abrir pasta</button></div>
+    <div class="tools"><span class="sub" id="drive-line"></span><label class="chk plain" id="disk-opt" title="Grava o .npy e o .json na pasta de gravações assim que a gravação termina"><input type="checkbox" id="disk-auto" checked><span>Salvar em disco ao terminar</span></label><button class="btn sm" id="btn-pasta" title="Abrir a pasta das gravações"><svg class="i"><use href="#i-folder"/></svg>Abrir pasta</button><button class="btn sm" id="btn-refresh" title="Recarregar a lista do Drive"><svg class="i"><use href="#i-refresh"/></svg>Atualizar</button></div>
   </div>
   <div class="table-wrap">
     <table class="recs">
-      <thead><tr><th>Início</th><th>Classe</th><th>Vel.</th><th>Sessão</th><th>Duração</th><th>Qualidade</th><th>Notas</th><th></th></tr></thead>
+      <thead><tr><th>Início</th><th>Classe</th><th>Vel.</th><th>Sessão</th><th>Duração</th><th>Qualidade</th><th>Disco</th><th>Drive</th><th>Notas</th><th></th></tr></thead>
       <tbody id="recs-body"></tbody>
     </table>
   </div>
@@ -169,6 +174,28 @@
   <canvas id="cv-pwave" class="plot short"></canvas>
   <h3><svg class="i"><use href="#i-bars"/></svg>Espectro médio (trecho útil)</h3>
   <canvas id="cv-pspec" class="plot short"></canvas>
+</dialog>
+
+<dialog id="dlg-drive">
+  <div class="dlg-head"><h2><svg class="i"><use href="#i-cloud"/></svg>Google Drive</h2><button class="btn sm" id="drive-close"><svg class="i"><use href="#i-x"/></svg>Fechar</button></div>
+  <p class="hint">O Drive é opcional: as gravações já são salvas em disco neste computador. Com a senha configurada, cada gravação também é enviada para a pasta do Drive definida no script (veja <b>drive/LEIA-ME.md</b>). Precisa de internet neste computador; sem ela, a gravação fica na fila e sobe depois.</p>
+  <form id="drive-form" autocomplete="off">
+    <label>URL do aplicativo da Web (termina em /exec)<input id="dr-url" type="url" placeholder="https://script.google.com/macros/s/.../exec"></label>
+    <label>Senha (TOKEN do script)<input id="dr-token" type="password"></label>
+    <label class="row"><input type="checkbox" id="dr-auto" checked>Enviar para o Drive ao terminar cada gravação</label>
+    <div class="btns"><button type="submit" class="btn primary">Salvar</button><button type="button" class="btn" id="dr-test">Testar conexão</button></div>
+    <div id="dr-result" role="status" aria-live="polite"></div>
+    <button type="button" class="lnk" id="dr-skip">Não usar o Drive (só salvar neste aparelho)</button>
+  </form>
+</dialog>
+
+<dialog id="dlg-porta">
+  <div class="dlg-head"><h2><svg class="i"><use href="#i-plug"/></svg>Porta do sensor</h2><button class="btn sm" id="pt-close"><svg class="i"><use href="#i-x"/></svg>Fechar</button></div>
+  <p class="hint" id="pt-info"></p>
+  <form id="pt-form" autocomplete="off">
+    <label><span class="lbl">Porta COM</span><select id="pt-sel"></select></label>
+    <div class="btns"><button type="submit" class="btn primary">Usar esta porta</button><button type="button" class="btn" id="pt-refresh"><svg class="i"><use href="#i-refresh"/></svg>Atualizar lista</button></div>
+  </form>
 </dialog>
 
 <div id="toasts"></div>
