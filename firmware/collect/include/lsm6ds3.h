@@ -11,7 +11,8 @@ namespace imu {
 bool begin();                                   // detecta 0x6A/0x6B e configura; false se não achou
 void fifoReset();                               // bypass -> contínuo
 int  fifoSamples(bool *overrun);                // amostras (x,y,z) completas na FIFO
-bool readSamples(uint8_t *dst, int count);      // count × (int16 x,y,z) little-endian
+bool readSamples(uint8_t *dst, int count);      // count × (int16 x,y,z) little-endian (várias transações curtas)
+bool blocoValido(const uint8_t *dst, int count);// false se a leitura foi cortada (última palavra 0xFFFF): descarte o bloco
 void selfCheck();                               // sensor parado deve dar |a| ≈ 1 g
 
 }  // namespace imu
