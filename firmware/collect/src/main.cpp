@@ -34,8 +34,12 @@ void loop() {
 
   static uint32_t tStat = 0;
   if (millis() - tStat >= STAT_MS) {
+    uint32_t dt = millis() - tStat;
     tStat = millis();
-    coletor::estatistica(nBlocos, nRuins, nI2c, nOverrun);
+    uint32_t us;
+    int pico;
+    imu::diagnostico(&us, &pico);     // pico = atraso máximo da FIFO; barramento = % do tempo gasto em transações I2C
+    coletor::estatistica(nBlocos, nRuins, nI2c, nOverrun, pico, (int)(us / 10 / dt));
   }
 
   bool over = false;

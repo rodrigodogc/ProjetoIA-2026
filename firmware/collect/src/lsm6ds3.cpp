@@ -10,6 +10,8 @@ constexpr uint8_t REG_FIFO_CTRL4 = 0x09, REG_FIFO_CTRL5 = 0x0A;
 constexpr uint8_t REG_FIFO_STATUS1 = 0x3A, REG_FIFO_DATA_L = 0x3E;
 
 static uint8_t addr = 0;
+static uint32_t usBarramento = 0;     // tempo gasto em transações I2C desde a última leitura de diagnostico()
+static int fifoPico = 0;              // maior número de amostras esperando na FIFO (atraso de leitura)
 
 static void writeReg(uint8_t reg, uint8_t v) {
   Wire.beginTransmission(addr);
@@ -19,12 +21,13 @@ static void writeReg(uint8_t reg, uint8_t v) {
 }
 
 static bool readRegs(uint8_t reg, uint8_t *dst, uint8_t n) {
+  uint32_t t0 = micros();
   Wire.beginTransmission(addr);
   Wire.write(reg);
-  if (Wire.endTransmission(false) != 0) return false;
-  if (Wire.requestFrom(addr, n) != n) return false;
-  for (uint8_t i = 0; i < n; i++) dst[i] = Wire.read();
-  return true;
+  bool ok = Wire.endTransmission(false) == 0 && Wire.requestFrom(addr, n) == n;
+  if (ok) for (uint8_t i = 0; i < n; i++) dst[i] = Wire.read();
+  usBarramento += micros() - t0;
+  return ok;
 }
 
 void fifoReset() {
@@ -36,7 +39,16 @@ int fifoSamples(bool *overrun) {
   uint8_t s[2];
   if (!readRegs(REG_FIFO_STATUS1, s, 2)) return 0;
   *overrun = s[1] & 0x40;
-  return (s[0] | ((s[1] & 0x0F) << 8)) / 3;   // palavras de 16 bits -> amostras de 3 eixos
+  int n = (s[0] | ((s[1] & 0x0F) << 8)) / 3;  // palavras de 16 bits -> amostras de 3 eixos
+  if (n > fifoPico) fifoPico = n;
+  return n;
+}
+
+void diagnostico(uint32_t *us, int *pico) {
+  *us = usBarramento;
+  *pico = fifoPico;
+  usBarramento = 0;
+  fifoPico = 0;
 }
 
 bool readSamples(uint8_t *dst, int count) {

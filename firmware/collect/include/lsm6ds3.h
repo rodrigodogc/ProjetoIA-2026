@@ -13,6 +13,7 @@ void fifoReset();                               // bypass -> contínuo
 int  fifoSamples(bool *overrun);                // amostras (x,y,z) completas na FIFO
 bool readSamples(uint8_t *dst, int count);      // count × (int16 x,y,z) little-endian (várias transações curtas)
 bool blocoValido(const uint8_t *dst, int count);// false se a leitura foi cortada (última palavra 0xFFFF): descarte o bloco
+void diagnostico(uint32_t *us, int *pico);      // us no barramento e pico de amostras na FIFO desde a última chamada (zera)
 void selfCheck();                               // sensor parado deve dar |a| ≈ 1 g
 
 }  // namespace imu

@@ -49,11 +49,31 @@ gravações `ld` e 164–221 nas `le`. O 0.4 faz três coisas:
    atraso (serial USB) cortaria a leitura. Para comparar, grave com `LEITURA_AMOSTRAS 16` (comportamento antigo, em
    `configuracao.h`) e olhe `ruins/blocos` no `#STAT`.
 
-O I²C **fica em 400 kHz**: 1666 amostras/s × 6 B × 9 bits ≈ 90 kbit/s, mais do que cabe a 100 kHz.
+O I²C **fica em 300 kHz** (`I2C_HZ`): 100 kHz não comporta (1666 amostras/s × 6 B × 9 bits ≈ 90 kbit/s mais o status). Varredura medida com
+`teste/varre_i2c.sh` (60 s cada, motor parado): barramento ocupado 34 % a 400 kHz, 43 % a 300, 50 % a 250, 60 % a 200, 75 % a 150; em todas
+taxa de 1662 Hz, 0 overrun e atraso máximo da FIFO de ~26 amostras (16 ms, de 1365). 300 kHz mantém o desempenho de 400 kHz e deixa
+folga de mais da metade do barramento. Reduzir mais aumenta o tempo exposto a ruído. O `#STAT` agora traz `fifopico=` (atraso máx. em
+amostras) e `barramento=` (% do tempo em transações I²C).
 
-**Não foi gravado nem testado na placa** (só compilado: RAM 4,4 %, flash 20,2 %). O detector foi validado nas gravações; o efeito
-da leitura em pedaços só se sabe na placa. Se `ruins` continuar alto, a causa é elétrica (fios longos, interferência do motor):
+**Testado na placa (15/11/2026, COM3, LSM6DS3 em 0x6B, motor PARADO):** gravado e estável. 300 s com `LEITURA_AMOSTRAS 4` e 300 s com `16`:
+0 blocos ruins, 0 falhas de I²C, 0 palavras `0xFFFF` em 1,48 M, 0 janelas de 1 s com eixo girado, 0 CRC ruim, ~1651 Hz, 1 overrun só no boot.
+**Isso não prova a correção:** com o motor parado a versão antiga (16) também não tem o defeito, que nas gravações só aparecia com o motor
+girando. A comparação 4 × 16 precisa ser feita com o motor ligado (`teste/estabilidade.py`, abaixo). O buraco de `seq` no início de cada
+captura são quadros velhos do buffer da USB, de antes de a porta ser aberta (esperado). O detector foi validado nas gravações.
+Se `ruins` continuar alto, a causa é elétrica (fios longos, interferência do motor):
 encurte e trance SDA/SCL, confira os pull-ups (4,7 kΩ) e afaste dos fios do motor.
+
+### Teste de estabilidade
+
+`teste/estabilidade.py` lê a serial direto (pyserial + numpy), valida o CRC e relata quadros, perdas de `seq`, taxa, palavras `0xFFFF`,
+janelas de 1 s com a gravidade fora do lugar (eixos girados) e o último `#STAT`:
+
+```
+python teste/estabilidade.py COM3 300 captura.npy
+```
+
+Feche o coletor antes (a COM só abre uma vez). Critério de aprovação com o motor ligado: `ruins/blocos` do `#STAT` bem abaixo dos ~2 %
+das gravações antigas (de preferência zero), 0 `0xFFFF` e 0 janelas com eixo girado.
 
 Não abra a COM em outro programa ao mesmo tempo (o monitor serial do PlatformIO segura a porta e mostra lixo binário).
 Abrir a porta com DTR/RTS ligados reinicia a placa; o coletor abre com os dois desligados.

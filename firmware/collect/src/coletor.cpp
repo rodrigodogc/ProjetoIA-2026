@@ -34,9 +34,9 @@ void hello() {
                 FS_HZ, LSB_G, RANGE_G);
 }
 
-void estatistica(uint32_t blocos, uint32_t ruins, uint32_t i2c, uint32_t overrun) {
-  Serial.printf("#STAT blocos=%lu ruins=%lu i2c=%lu overrun=%lu\n", (unsigned long)blocos, (unsigned long)ruins,
-                (unsigned long)i2c, (unsigned long)overrun);
+void estatistica(uint32_t blocos, uint32_t ruins, uint32_t i2c, uint32_t overrun, int fifoPico, int barramentoPct) {
+  Serial.printf("#STAT blocos=%lu ruins=%lu i2c=%lu overrun=%lu fifopico=%d barramento=%d%%\n", (unsigned long)blocos,
+                (unsigned long)ruins, (unsigned long)i2c, (unsigned long)overrun, fifoPico, barramentoPct);
 }
 
 void aviso(const char *texto) {
