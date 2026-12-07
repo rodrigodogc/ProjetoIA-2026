@@ -52,8 +52,12 @@ TIMELINE_S = 120
 PARADO_MG = 10.0                  # vibração (rms do pior eixo) abaixo disso = motor parado. Medido: parado ≈ 2 mg, normal girando ≥ 28 mg
 SEM_1X_MG = 8.0                   # modelo de rotação fixa: 1× menor que isso (normal girando: ≥ 19 mg) = não é o motor girando
 REP_ESPERA = 128                  # reparo do defeito da FIFO: amostras esperando para ver o fim do trecho (≈ 77 ms de atraso)
+REP_JANELA = 16                   # amostras de cada lado para comparar o nível médio
+REP_MAX_FRAC = 0.25               # mais que isso do sinal "reparado" não é defeito (real: <= 9 %): suspende o reparo
 REP_MIN = 100                     # trecho (entre dois eventos) mais curto que isso é descartado e refeito
-REP_SALTO_G = 0.305               # salto entre amostras seguidas maior que isso (g) = a FIFO mudou de fase
+REP_SALTO_G = 0.305               # salto entre amostras seguidas maior que isso (g) é candidato a "a FIFO mudou de fase"...
+REP_NIVEL_G = 0.20                # ...e só vale se a média das 16 amostras depois também difere da das 16 antes por isso (g):
+                                  # eixos girados mudam o nível (gravidade); vibração forte só oscila em torno dele
 
 # ------------------------------------------------------------------------------------------------ features
 AXES = "xyz"
@@ -194,7 +198,7 @@ class Reparo:
     def __init__(self):
         self.x = np.zeros((0, 3), np.int64)                        # amostras brutas ainda esperando
         self.ant, self.morto_ant, self.rot, self.gref = None, False, None, None
-        self.eventos = 0
+        self.eventos, self.frac, self.suspenso = 0, 0.0, False
         self.refs = []                                             # gravidades (g) do treino do modelo, para orientar o começo
 
     def recomecar(self):
@@ -212,6 +216,9 @@ class Reparo:
         morto = ((x == -1).sum(1) >= 2) | (x == 0).all(1)
         xx = np.vstack([x[:1] if self.ant is None else self.ant, x])
         salto = np.abs(np.diff(xx, axis=0)).max(1) > REP_SALTO_G / lsb
+        for j in np.flatnonzero(salto):                            # vibração forte (ex.: celular) também dá saltos grandes
+            if np.abs(x[j:j + REP_JANELA].mean(0) - xx[max(0, j + 1 - REP_JANELA):j + 1].mean(0)).max() <= REP_NIVEL_G / lsb:
+                salto[j] = False
         quebra = salto | (morto != np.r_[self.morto_ant, morto[:-1]])
         if self.ant is None:
             quebra[0] = True
@@ -228,6 +235,10 @@ class Reparo:
             out[a:e], self.rot = np.roll(x[a:e], r, axis=1), r
         self.eventos += int(np.count_nonzero(np.diff(ruim.astype(np.int8)) == 1)) + int(ruim[:1].any())
         self.ant, self.morto_ant, self.x = x[nrel - 1], bool(morto[nrel - 1]), x[nrel:]
+        self.frac = 0.95 * self.frac + 0.05 * float(ruim.mean())   # fração recente refeita (≈ 0,8 s de memória)
+        self.suspenso = self.frac > REP_MAX_FRAC or (self.suspenso and self.frac > REP_MAX_FRAC / 3)
+        if self.suspenso:                                          # reparo se confundindo (vibração forte): usa o sinal como veio
+            return x[:nrel].astype(np.float32), np.zeros(nrel, bool)
         return out, ruim
 
     def _girar(self, seg, lsb):
@@ -789,6 +800,8 @@ class App(tk.Tk):
         self.lbl_sub.grid(row=1, column=0, sticky="ew", padx=16, pady=(0, 10))
         self.lbl_stats = tk.Label(card, text="", bg=PANEL2, fg=MUTED, font=("Consolas", 9), justify="left", anchor="e")
         self.lbl_stats.grid(row=0, column=1, rowspan=2, padx=16)
+        self.lbl_sub.config(justify="left")
+        self.card = card
 
         self.cv_bars = tk.Canvas(right, bg=PANEL, highlightthickness=0, height=150)
         self.cv_bars.grid(row=1, column=0, sticky="ew", pady=(8, 0))
@@ -982,12 +995,16 @@ class App(tk.Tk):
         self.lbl_sub.config(text=sub)
         if r is not None and f.conectado:
             rot = f"{r['fr'] * 60:.0f} rpm ({r['fr']:.1f} Hz)" if np.isfinite(r["fr"]) else "sem rotação detectada"
-            self.lbl_stats.config(text=f"rotação estimada  {rot}\nrms X/Y/Z  " + " / ".join(f"{v:.1f}" for v in r["rms_mg"])
+            pk = getattr(self, "_pico", None)
+            pico = f"\npico dominante  {pk[0]:.1f} Hz = {pk[0] * 60:.0f} rpm ({pk[1]:.1f} mg)" if pk else ""
+            self.lbl_stats.config(text=f"rotação estimada  {rot}{pico}\nrms X/Y/Z  " + " / ".join(f"{v:.1f}" for v in r["rms_mg"])
                                        + f" mg\njanela das {r['t']} · inferência {r['ms']:.0f} ms"
-                                       + (f"\npacotes perdidos: {r['ruim']:.0%} da janela refeita" if r["ruim"] > 0 else "")
-                                       + (f"\ndefeito da FIFO reparado: {f.reparo.eventos} eventos" if f.reparo.eventos else ""))
+                                       + (f"\namostras refeitas: {r['ruim']:.0%} da janela (pacotes perdidos ou defeito)" if r["ruim"] > 0 else "")
+                                       + (f"\ndefeito da FIFO reparado: {f.reparo.eventos} eventos" if f.reparo.eventos else "")
+                                       + ("\nreparo suspenso: eventos demais (vibração forte?)" if f.reparo.suspenso else ""))
         else:
             self.lbl_stats.config(text="")
+        self.lbl_sub.config(wraplength=max(240, self.card.winfo_width() - self.lbl_stats.winfo_reqwidth() - 130))   # quebra a frase em vez de ser cortada
 
     def _barras(self):
         cv, f, r = self.cv_bars, self.fluxo, self.fluxo.resultado
@@ -1055,6 +1072,15 @@ class App(tk.Tk):
             r = f.resultado
             fr = r["fr"] if r is not None and np.isfinite(r["fr"]) else float("nan")
             marks = [(k * fr, MUTED, f"{k:g}×") for k in (0.5, 1, 2, 3, 4)] if np.isfinite(fr) else []
+            # pico dominante do espectro (acima de 2 Hz, pior eixo), com interpolação parabólica entre os bins
+            pa = amp.max(axis=1)
+            i = 2 + int(pa[2:len(pa) - 1].argmax())
+            a0, a1, a2 = np.log(pa[i - 1] + 1e-12), np.log(pa[i] + 1e-12), np.log(pa[i + 1] + 1e-12)
+            d = 0.5 * (a0 - a2) / (a0 - 2 * a1 + a2) if (a0 - 2 * a1 + a2) < 0 else 0.0
+            f_pk = float((i + max(-0.5, min(0.5, d))) * fs / len(x))
+            self._pico = (f_pk, float(pa[i]) * 1000)
+            if f_pk <= min(400, fs / 2):
+                marks.append((f_pk, ACCENT, f"pico {f_pk:.1f} Hz = {f_pk * 60:.0f} rpm"))
             self.p_spec.draw([(fr_, amp[:, a], AXIS_COLORS[a]) for a in range(3)], (0, min(400, fs / 2)), (1e-4, top), ylog=True,
                              xfmt=lambda v: f"{v:g} Hz", ylabel="g (pico)", vlines=marks)
 
