@@ -9,7 +9,7 @@ tempo real.
 
 Script único, calibrado com as gravações reais de `../coletas/` (8 gravações: normal e 1/2/3 porcas, lados `le` e `ld`). Conecta
 no **inferidor** (`ws://<ip>:8766/ws/device`) com o mesmo protocolo do firmware. Dê dois cliques em `run_real.bat`
-(ou `python simulador_real.py --conectar`), abra o `inferidor` com *Iniciar escuta* e clique em **Conectar**.
+(ou `python simulador_real.py --conectar`), abra o `inferidor`, escolha a fonte *WebSocket (simuladores)*, *Iniciar escuta* e clique em **Conectar**.
 
 | Controle | O que faz |
 |---|---|

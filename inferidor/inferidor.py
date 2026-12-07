@@ -1,10 +1,12 @@
 """Inferidor de falhas em motor: aplicativo único (tkinter), sem depender de nenhuma outra parte do projeto.
 
-Carregue um modelo (.joblib), clique em "Iniciar escuta" e aponte o sensor (ESP32) ou o simulador para a URL mostrada
-(ws://<ip deste PC>:8766/ws/device, o mesmo protocolo do coletor). A cada 1 s a última janela de 2 s é classificada e
-a falha aparece na tela. Este programa NÃO precisa do coletor: ele ocupa o lugar dele.
+Carregue um modelo (.joblib), escolha a porta serial (UART/USB) do sensor ESP32 e clique em "Iniciar escuta". O inferidor
+lê os quadros direto da porta (o mesmo formato do coletor). Para os simuladores existe também a opção "WebSocket"
+(ws://<ip deste PC>:8766/ws/device). A cada 1 s a última janela de 2 s é classificada e a falha aparece na tela.
+Este programa NÃO precisa do coletor: ele ocupa o lugar dele (a COM só abre uma vez, feche o coletor antes).
 
-    python inferidor.py [--modelo arquivo.joblib] [--porta 8766] [--rpm 1800] [--iniciar]
+    python inferidor.py [--modelo arquivo.joblib] [--serial COM3] [--rpm 1800] [--iniciar]
+    python inferidor.py --porta 8766            (WebSocket, para os simuladores)
 
 As funções de features (seção "features") são uma cópia de analysis/vibfeatures.py: se mudar lá, mude aqui.
 """
@@ -30,7 +32,16 @@ from scipy import signal as sps
 from scipy import stats
 from websockets.sync.server import serve
 
-HERE = Path(__file__).resolve().parent
+try:
+    import serial
+    from serial.tools import list_ports
+except ImportError:                                                # só o WebSocket (simuladores) funciona sem pyserial
+    serial = list_ports = None
+
+if getattr(sys, "frozen", False):                              # inferidor.exe (PyInstaller): config e modelos ao lado do .exe
+    HERE, PACOTE = Path(sys.executable).resolve().parent, Path(sys._MEIPASS)    # PACOTE = o que vai dentro do .exe
+else:
+    HERE = PACOTE = Path(__file__).resolve().parent
 CONFIG = HERE / "inferidor.json"  # só guarda o último modelo escolhido pela interface
 WIN_S, STEP_S = 2.0, 1.0          # janela classificada e intervalo entre classificações
 LONG_S, MIN_S = 10.0, 5.0         # trecho para achar a rotação; mínimo antes de decidir
@@ -38,6 +49,11 @@ STALE_S = 1.5                     # sem pacotes há mais que isso = "sem dados"
 MAX_RUIM = 0.50                   # fração máxima de amostras refeitas (pacotes perdidos) numa janela para ainda classificar
 MAX_FURO_S = 2.0                  # buraco maior que isso (sensor travou/caiu): descarta o buffer em vez de inventar o sinal
 TIMELINE_S = 120
+PARADO_MG = 10.0                  # vibração (rms do pior eixo) abaixo disso = motor parado. Medido: parado ≈ 2 mg, normal girando ≥ 28 mg
+SEM_1X_MG = 8.0                   # modelo de rotação fixa: 1× menor que isso (normal girando: ≥ 19 mg) = não é o motor girando
+REP_ESPERA = 128                  # reparo do defeito da FIFO: amostras esperando para ver o fim do trecho (≈ 77 ms de atraso)
+REP_MIN = 100                     # trecho (entre dois eventos) mais curto que isso é descartado e refeito
+REP_SALTO_G = 0.305               # salto entre amostras seguidas maior que isso (g) = a FIFO mudou de fase
 
 # ------------------------------------------------------------------------------------------------ features
 AXES = "xyz"
@@ -128,6 +144,176 @@ def pacotes(buf):
         i = end
 
 
+def crc8(b, crc=0):
+    for x in b:
+        crc ^= x
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x07) & 0xFF if crc & 0x80 else (crc << 1) & 0xFF
+    return crc
+
+
+def quadros_serial(buf):
+    """Consome `buf` (bytearray da UART) e gera ('t', linha '#...'), ('q', seq, amostras) ou ('crc', 0, None).
+    Quadro do firmware: A5 5A | seq u16 | count u8 | crc8 | count × (x, y, z int16); o crc8 (poly 0x07) cobre seq, count e amostras."""
+    while True:
+        i, j = buf.find(b"\xa5\x5a"), buf.find(b"#")
+        if j >= 0 and (i < 0 or j < i):
+            k = buf.find(b"\n", j)
+            if k < 0:
+                return
+            linha = bytes(buf[j:k]).decode("latin1")
+            del buf[:k + 1]
+            yield "t", linha, None
+            continue
+        if i < 0:
+            del buf[:-1]
+            return
+        del buf[:i]
+        if len(buf) < 6:
+            return
+        tam = 6 + buf[4] * 6
+        if len(buf) < tam:
+            return
+        if crc8(bytes(buf[6:tam]), crc8(bytes(buf[2:5]))) != buf[5]:
+            del buf[:2]                                            # quadro corrompido: o seq vira buraco, o inferidor preenche
+            yield "crc", 0, None
+            continue
+        yield "q", buf[2] | buf[3] << 8, np.frombuffer(bytes(buf[6:tam]), "<i2").reshape(-1, 3)
+        del buf[:tam]
+
+
+class Reparo:
+    """Reparo causal do defeito de leitura da FIFO do LSM6DS3 (versão em tempo real do `reparar` da análise).
+
+    O defeito: uma leitura cortada devolve 0xFFFF até o fim do bloco e a FIFO fica defasada, então os eixos passam a vir
+    girados (x,y,z -> y,z,x) até o próximo evento. Aqui: amostra morta (>= 2 palavras 0xFFFF, ou tudo zero) ou salto > 0,3 g
+    começa um trecho novo; cada trecho é girado até a gravidade cair no mesmo lugar da referência (a do começo: a FIFO começa
+    alinhada no boot e após cada limpeza); trecho morto ou curto vira buraco, que o Fluxo preenche (`refazer`). Para ver o fim
+    do trecho, segura `REP_ESPERA` amostras (≈ 77 ms). Com o firmware 0.4 não deve haver eventos; é uma rede de segurança."""
+
+    def __init__(self):
+        self.x = np.zeros((0, 3), np.int64)                        # amostras brutas ainda esperando
+        self.ant, self.morto_ant, self.rot, self.gref = None, False, None, None
+        self.eventos = 0
+        self.refs = []                                             # gravidades (g) do treino do modelo, para orientar o começo
+
+    def recomecar(self):
+        """Houve um buraco (pacotes perdidos): a próxima amostra abre um trecho novo."""
+        self.ant, self.rot = None, None
+
+    def alimentar(self, raw, lsb, liberar_tudo=False):
+        """Entra com amostras brutas; sai (valores em LSB já girados, máscara das refeitas) das amostras já decididas."""
+        x = np.concatenate([self.x, raw.astype(np.int64)])
+        m = len(x)
+        nrel = m if liberar_tudo else m - REP_ESPERA
+        if nrel <= 0:
+            self.x = x
+            return np.zeros((0, 3), np.float32), np.zeros(0, bool)
+        morto = ((x == -1).sum(1) >= 2) | (x == 0).all(1)
+        xx = np.vstack([x[:1] if self.ant is None else self.ant, x])
+        salto = np.abs(np.diff(xx, axis=0)).max(1) > REP_SALTO_G / lsb
+        quebra = salto | (morto != np.r_[self.morto_ant, morto[:-1]])
+        if self.ant is None:
+            quebra[0] = True
+        bordas = np.unique(np.r_[0, np.flatnonzero(quebra), m])
+        out, ruim = x[:nrel].astype(np.float32), np.zeros(nrel, bool)
+        for a, b in zip(bordas[:-1], bordas[1:]):
+            if a >= nrel:
+                break
+            e, continua = min(b, nrel), a == 0 and not quebra[0]
+            if morto[a] or (not (continua and self.rot is not None) and b - a < REP_MIN and b < m):
+                ruim[a:e], self.rot = True, None
+                continue
+            r = self.rot if continua and self.rot is not None else self._girar(x[a:min(b, a + 400)], lsb)
+            out[a:e], self.rot = np.roll(x[a:e], r, axis=1), r
+        self.eventos += int(np.count_nonzero(np.diff(ruim.astype(np.int8)) == 1)) + int(ruim[:1].any())
+        self.ant, self.morto_ant, self.x = x[nrel - 1], bool(morto[nrel - 1]), x[nrel:]
+        return out, ruim
+
+    def _girar(self, seg, lsb):
+        """Rotação (0, 1 ou 2 eixos) que põe a gravidade do trecho onde estava a de referência."""
+        g = np.median(seg, axis=0) * lsb
+        if self.gref is None:                                      # começo do sinal: orienta pelas gravidades do treino, se houver
+            k, d = 0, 9.0
+            for ref in self.refs:
+                for r in range(3):
+                    dr = float(np.linalg.norm(np.roll(g, r) - ref))
+                    if dr < d:
+                        k, d = r, dr
+            if d > 0.25:                                           # montagem diferente da do treino (ou sem referência): confia na FIFO
+                k = 0
+            self.gref = np.roll(g, k)
+            return k
+        d = [float(np.linalg.norm(np.roll(g, k) - self.gref)) for k in range(3)]
+        k = int(np.argmin(d))
+        if d[k] > 0.25:                                            # nenhuma rotação explica: o sensor foi movido, nova referência
+            self.gref = g
+            return 0
+        self.gref = 0.95 * self.gref + 0.05 * np.roll(g, k)
+        return k
+
+
+class LeitorSerial:
+    """Lê o sensor pela UART (USB serial do ESP32-C3) numa thread e alimenta o Fluxo. Se a porta some (cabo solto), tenta de novo."""
+
+    BAUD = 921600                                                  # na USB nativa do C3 é ignorado
+
+    def __init__(self, fluxo, com):
+        self.f, self.com, self.fim = fluxo, com, threading.Event()
+        threading.Thread(target=self._laco, daemon=True).start()
+
+    def shutdown(self):
+        self.fim.set()
+
+    def _laco(self):
+        f = self.f
+        while not self.fim.is_set():
+            try:
+                s = serial.Serial()
+                s.port, s.baudrate, s.timeout = self.com, self.BAUD, 0.1
+                s.dtr = s.rts = False                              # abrir com DTR/RTS ligados reinicia o ESP32-C3
+                s.open()
+            except (serial.SerialException, OSError) as e:
+                f.erro = f"não foi possível abrir {self.com}: {(str(e).splitlines() or ['?'])[0][:80]}"
+                self.fim.wait(1.5)
+                continue
+            f.erro = ""
+            try:
+                self._sessao(s)
+            except (serial.SerialException, OSError):
+                f.erro = f"{self.com} desconectada, tentando de novo..."
+            finally:
+                f.conectado = False
+                try:
+                    s.close()
+                except Exception:
+                    pass
+            self.fim.wait(1.0)
+
+    def _sessao(self, s):
+        f, buf, ola, pedido = self.f, bytearray(), False, 0.0
+        while not self.fim.is_set():
+            if not ola and time.monotonic() - pedido > 2:
+                s.write(b"?\n")                                    # pede o #HELLO (a placa pode ter acabado de abrir)
+                pedido = time.monotonic()
+            buf += s.read(4096)
+            for tipo, a, b in quadros_serial(buf):
+                if tipo == "t" and a.startswith("#HELLO "):
+                    try:
+                        d = json.loads(a[7:])
+                        fs, lsb = float(d["fs"]), float(d["lsb_g"])
+                    except (ValueError, KeyError):
+                        continue
+                    f.zerar()
+                    f.fs, f.lsb, f.device, f.conectado, ola = fs, lsb, str(d.get("device", "sensor")), True, True
+                elif tipo == "t" and a.startswith("#STAT "):
+                    f.stat = a[6:]
+                elif tipo == "crc":
+                    f.crc_ruim += 1
+                elif tipo == "q" and ola:
+                    f.entrada(a, b)
+
+
 def grupo(c):
     """Família de uma feature, pelo nome."""
     if c == "fr":
@@ -179,6 +365,7 @@ class Fluxo:
         self.fr_ref = None                                     # rotação (Hz) em que o modelo foi treinado, se ele declarar `fr_hz`
         self.rpm, self.limiar, self.suave = 1800.0, 0.6, 3
         self.srv, self.ws, self.erro = None, None, ""
+        self.modo, self.stat, self.crc_ruim = "uart", "", 0     # fonte do sinal: "uart" (sensor) ou "ws" (simuladores)
         self.linha: list[tuple[float, str]] = []              # (instante, classe) para a linha do tempo
         self.zerar()
 
@@ -189,6 +376,9 @@ class Fluxo:
         self.total = self.proximo = 0
         self.last_seq = None
         self.hist: list[np.ndarray] = []
+        refs = self.reparo.refs if hasattr(self, "reparo") else []     # o modelo carregado sobrevive ao zerar()
+        self.reparo, self.reparar = Reparo(), True
+        self.reparo.refs = refs                # `reparar` = False só para testar o sinal bruto
         self.lost, self.conectado, self.t_ultimo = 0, False, 0.0
         self.resultado, self.nota = None, ""
 
@@ -215,10 +405,17 @@ class Fluxo:
         det = detalhes_modelo(caminho, b, classes)
         self.modelo, self.detalhes = (model, feats, classes), det
         self.fr_ref = float(b["fr_hz"]) if b.get("fr_hz") else None
+        self.reparo.refs = [np.array(v, float) for v in b.get("gravidade_g", [])]
         self.hist, self.resultado, self.linha = [], None, []
 
     # ---- servidor
+    def iniciar_serial(self, com):
+        self.modo, self.erro, self.stat, self.crc_ruim = "uart", "", "", 0
+        self.zerar()
+        self.srv = LeitorSerial(self, com)
+
     def iniciar(self, porta):
+        self.modo = "ws"
         self.srv = serve(self.atender, "0.0.0.0", porta, max_size=None)
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
 
@@ -267,12 +464,16 @@ class Fluxo:
             salto = (seq - self.last_seq - 1) & 0xFFFF
             if 0 < salto < 0x8000:                             # perdeu pacotes: refaz o buraco para manter o tempo certo
                 self.lost += salto
+                self.anexar(*self.reparo.alimentar(raw[:0], self.lsb, True))   # solta o que esperava antes do buraco
+                self.reparo.recomecar()
                 self.refazer(salto * n)
         self.last_seq = seq
         self.t_ultimo = time.monotonic()
         fs = self.fs
-        self.juntar(raw * np.float32(self.lsb), False)
-        self.total += n
+        if self.reparar:
+            self.anexar(*self.reparo.alimentar(raw, self.lsb))
+        else:
+            self.anexar(raw.astype(np.float32), np.zeros(n, bool))
         if self.total < self.proximo:
             return
         self.proximo = self.total + int(STEP_S * fs)
@@ -288,6 +489,20 @@ class Fluxo:
                 self.classificar()
             except Exception as e:                             # um erro aqui não pode derrubar a conexão do sensor
                 self.nota = f"erro ao classificar: {e}"
+
+    def anexar(self, x, ruim):
+        """Entrada do reparo: amostras boas vão direto ao buffer; os trechos refeitos (evento da FIFO) são preenchidos
+        com o mesmo método dos pacotes perdidos."""
+        if not len(x):
+            return
+        x = x * np.float32(self.lsb)
+        bordas = np.r_[0, np.flatnonzero(ruim[1:] != ruim[:-1]) + 1, len(x)]
+        for a, b in zip(bordas[:-1], bordas[1:]):
+            if ruim[a]:
+                self.refazer(b - a)
+            else:
+                self.juntar(x[a:b], False)
+                self.total += b - a
 
     def juntar(self, x, ruim):
         """Acrescenta amostras ao buffer (e à máscara de refeitas), guardando só o necessário."""
@@ -320,7 +535,17 @@ class Fluxo:
     def classificar(self):
         model, feats, classes = self.modelo                    # uma leitura só: a troca de modelo não pega no meio
         fs, t0 = self.fs, time.perf_counter()
+        janela = self.buf[-int(WIN_S * fs):]
+        rms = janela.std(axis=0) * 1000
         fr = estimar_fr(self.buf[-int(LONG_S * fs):], fs, self.faixa)
+        if rms.max() < PARADO_MG:                              # sem vibração: o modelo não tem classe "parado", então não classifica
+            self.hist = []
+            self.nota = ""
+            self.resultado = {"probs": np.zeros(len(classes)), "classes": classes, "conf": 1.0, "classe": "parado", "melhor": "parado",
+                              "ruim": float(self.ruim[-int(WIN_S * fs):].mean()), "fr": fr, "rms_mg": rms, "um_x": 0.0,
+                              "ms": (time.perf_counter() - t0) * 1000, "t": time.strftime("%H:%M:%S")}
+            self.linha = (self.linha + [(time.time(), "parado")])[-400:]
+            return
         # modelo com `fr_hz` (treinado numa rotação só): usa essa rotação, como no treino; a estimada só serve de aviso.
         # Sem `fr_hz`: usa a estimada e, com o motor parado, uma rotação neutra, como no treino.
         fr_uso = self.fr_ref or (fr if np.isfinite(fr) else 30.0)
@@ -329,11 +554,18 @@ class Fluxo:
         p = np.mean([h for h in self.hist[-self.suave:] if len(h) == len(classes)], axis=0)
         k = int(p.argmax())
         classe = classes[k] if p[k] >= self.limiar else "incerto"
-        rms = self.buf[-int(WIN_S * fs):].std(axis=0) * 1000
+        w = np.hanning(len(janela))
+        sp = np.abs(np.fft.rfft((janela - janela.mean(0)) * w[:, None], axis=0)) * 2 / w.sum()
+        fq = np.fft.rfftfreq(len(janela), 1 / fs)
+        um_x = float(sp[np.abs(fq - fr_uso) < 1.0].max() * 1000)          # amplitude do 1× (mg), no pior eixo
         self.nota = (f"rotação {fr:.1f} Hz fora do regime do treino ({self.fr_ref:.1f} Hz): resultado não confiável"
                      if self.fr_ref and np.isfinite(fr) and abs(fr - self.fr_ref) > 1.0 else "")
+        if self.fr_ref and um_x < SEM_1X_MG:                   # tem vibração mas não é o motor girando na rotação do treino
+            classe = "incerto"
+            self.nota = f"sem 1× em {fr_uso:.1f} Hz ({um_x:.1f} mg): a vibração não vem do motor girando nessa rotação"
         self.resultado = {"probs": p, "classes": classes, "conf": float(p[k]), "classe": classe, "melhor": classes[k],
-                          "ruim": float(self.ruim[-int(WIN_S * fs):].mean()), "fr": fr, "rms_mg": rms, "ms": (time.perf_counter() - t0) * 1000, "t": time.strftime("%H:%M:%S")}
+                          "ruim": float(self.ruim[-int(WIN_S * fs):].mean()), "fr": fr, "rms_mg": rms, "um_x": um_x,
+                          "ms": (time.perf_counter() - t0) * 1000, "t": time.strftime("%H:%M:%S")}
         self.linha = (self.linha + [(time.time(), classe)])[-400:]
 
 
@@ -344,7 +576,7 @@ ACCENT, OK, WARN, BAD = "#4cc2ff", "#4ade80", "#fbbf24", "#ff5d6c"
 AXIS_COLORS = ["#4cc2ff", "#ffb347", "#7ee08a"]
 COR = {"normal": OK, "parado": "#6b7a90", "desbalanceado_leve": WARN, "desbalanceado_forte": BAD, "folga": "#e879f9",
        "desalinhado": "#22d3ee", "incerto": "#475569"}
-NOME = {"desbalanceado_leve": "DESBALANCEADO LEVE", "desbalanceado_forte": "DESBALANCEADO FORTE",
+NOME = {"parado": "MOTOR PARADO", "desbalanceado_leve": "DESBALANCEADO LEVE", "desbalanceado_forte": "DESBALANCEADO FORTE",
         "folga": "FOLGA (parafuso frouxo)"}
 cor = lambda c: COR.get(c, "#7aa2f7")
 nome = lambda c: NOME.get(c, c.replace("_", " ").upper())
@@ -436,11 +668,12 @@ class App(tk.Tk):
         self.fluxo = Fluxo()
         self.shot, self._closing = args.shot, False
         self.v_porta = tk.StringVar(value=str(args.porta))
+        self.v_fonte = tk.StringVar(value=args.serial or self._porta_padrao())
         self.v_rpm = tk.StringVar(value=f"{args.rpm:g}")
         self.v_limiar = tk.DoubleVar(value=60)
         self.v_suave = tk.DoubleVar(value=3)
         self._build()
-        modelo = args.modelo or self._ultimo_modelo() or next(iter(sorted((HERE / "modelos").glob("*.joblib"))), None)
+        modelo = args.modelo or self._ultimo_modelo() or next(iter(sorted((HERE / "modelos").glob("*.joblib")) + sorted((PACOTE / "modelos").glob("*.joblib"))), None)
         if modelo:
             self._carregar(modelo)
         if args.iniciar:
@@ -469,6 +702,8 @@ class App(tk.Tk):
         s.map("Accent.TButton", background=[("active", "#2a86bd")])
         s.configure("Horizontal.TScale", background=PANEL, troughcolor=PANEL2)
         s.configure("TCombobox", fieldbackground=PANEL2, background=PANEL2, foreground=FG, arrowcolor=FG)
+        s.map("TCombobox", fieldbackground=[("readonly", PANEL2)], foreground=[("readonly", FG)], selectbackground=[("readonly", PANEL2)],
+              selectforeground=[("readonly", FG)])
         self.option_add("*TCombobox*Listbox.background", PANEL2)
         self.option_add("*TCombobox*Listbox.foreground", FG)
 
@@ -508,12 +743,15 @@ class App(tk.Tk):
         self.det.pack(fill="x", pady=(4, 0))
 
         sec = self._section(left, "Sensor")
-        ttk.Label(sec, text="Aponte o sensor ou o simulador para:", style="Muted.TLabel").pack(anchor="w")
+        ttk.Label(sec, text="Fonte do sinal (UART = sensor na porta serial):", style="Muted.TLabel").pack(anchor="w")
+        self.cb_fonte = ttk.Combobox(sec, textvariable=self.v_fonte, values=self._fontes(), state="readonly",
+                                     postcommand=lambda: self.cb_fonte.config(values=self._fontes()))
+        self.cb_fonte.pack(fill="x", pady=(2, 4))
         self.e_url = ttk.Entry(sec, state="readonly")
-        self.e_url.pack(fill="x", pady=(2, 4))
+        self.e_url.pack(fill="x", pady=(0, 4))
         pf = ttk.Frame(sec)
         pf.pack(fill="x")
-        ttk.Label(pf, text="Porta").pack(side="left")
+        ttk.Label(pf, text="Porta WebSocket").pack(side="left")
         ttk.Entry(pf, textvariable=self.v_porta, width=7).pack(side="left", padx=6)
         self.btn_escuta = ttk.Button(pf, text="Iniciar escuta", style="Accent.TButton", command=self._toggle_escuta)
         self.btn_escuta.pack(side="right")
@@ -563,6 +801,21 @@ class App(tk.Tk):
         self._url()
 
     # ------------------------------------------------------------------ ações
+    WS = "WebSocket (simuladores)"
+
+    def _fontes(self):
+        """Portas seriais presentes (ESP32-C3 em USB nativo = VID 303A) mais a opção WebSocket para os simuladores."""
+        coms = [f"{p.device} · {p.description.split(' (')[0]}" for p in sorted(list_ports.comports(), key=lambda p: p.device)] \
+            if list_ports else []
+        return coms + [self.WS]
+
+    def _porta_padrao(self):
+        if list_ports:
+            for p in list_ports.comports():
+                if p.vid == 0x303A:
+                    return f"{p.device} · {p.description.split(' (')[0]}"
+        return self.WS
+
     def _url(self):
         try:
             ip = socket.gethostbyname(socket.gethostname())
@@ -657,9 +910,15 @@ class App(tk.Tk):
             f.parar()
             f.zerar()
             return
+        fonte = self.v_fonte.get()
         try:
-            f.iniciar(int(self.v_porta.get()))
-            f.erro = ""
+            if fonte == self.WS:
+                f.iniciar(int(self.v_porta.get()))
+                f.erro = ""
+            elif serial is None:
+                f.erro = "falta o pyserial (pip install pyserial) para ler a porta serial"
+            else:
+                f.iniciar_serial(fonte.split(" · ")[0].strip())
         except (OSError, ValueError) as e:
             f.erro = f"não foi possível escutar: {e}"
 
@@ -695,9 +954,11 @@ class App(tk.Tk):
         elif not ligado:
             self.lbl_sensor.config(text="escuta desligada", foreground=BAD)
         elif not f.conectado:
-            self.lbl_sensor.config(text="aguardando o sensor conectar...", foreground=WARN)
+            self.lbl_sensor.config(text=f.erro or "aguardando o sensor conectar...", foreground=BAD if f.erro else WARN)
         else:
-            self.lbl_sensor.config(text=f"{f.device}: {f.fs:.0f} Hz · pacotes perdidos {f.lost}" + (" · SEM DADOS" if stale else ""),
+            self.lbl_sensor.config(text=f"{f.device}: {f.fs:.0f} Hz · pacotes perdidos {f.lost}"
+                                        + (f" · CRC ruim {f.crc_ruim}" if f.crc_ruim else "") + (" · SEM DADOS" if stale else "")
+                                        + (f"\n{f.stat}" if f.stat else ""),
                                    foreground=WARN if stale else OK)
         r = f.resultado
         if f.modelo is None:
@@ -705,22 +966,26 @@ class App(tk.Tk):
         elif not ligado:
             txt, c, sub = "ESCUTA DESLIGADA", MUTED, "clique em Iniciar escuta"
         elif not f.conectado:
-            txt, c, sub = "AGUARDANDO SENSOR", MUTED, "aponte o sensor para a URL à esquerda"
+            txt, c, sub = "AGUARDANDO SENSOR", MUTED, ("conecte o sensor na porta serial à esquerda" if f.modo == "uart" else "aponte o simulador para a URL à esquerda")
         elif stale:
             txt, c, sub = "SEM DADOS", WARN, "o sensor parou de enviar"
         elif r is None:
             txt, c, sub = "COLETANDO...", MUTED, f.nota
         else:
             txt, c = nome(r["classe"]), cor(r["classe"])
-            sub = f"confiança {r['conf']:.0%}" + (f" · mais provável: {nome(r['melhor']).lower()}" if r["classe"] == "incerto" else "") \
-                  + (f" · {f.nota}" if f.nota else "")
+            if r["classe"] == "parado":
+                sub = f"vibração {r['rms_mg'].max():.1f} mg, abaixo de {PARADO_MG:g} mg: não há o que classificar"
+            else:
+                sub = f"confiança {r['conf']:.0%}" + (f" · mais provável: {nome(r['melhor']).lower()}" if r["classe"] == "incerto" else "") \
+                      + (f" · {f.nota}" if f.nota else "")
         self.lbl_diag.config(text=txt, fg=c)
         self.lbl_sub.config(text=sub)
         if r is not None and f.conectado:
             rot = f"{r['fr'] * 60:.0f} rpm ({r['fr']:.1f} Hz)" if np.isfinite(r["fr"]) else "sem rotação detectada"
             self.lbl_stats.config(text=f"rotação estimada  {rot}\nrms X/Y/Z  " + " / ".join(f"{v:.1f}" for v in r["rms_mg"])
                                        + f" mg\njanela das {r['t']} · inferência {r['ms']:.0f} ms"
-                                       + (f"\npacotes perdidos: {r['ruim']:.0%} da janela refeita" if r["ruim"] > 0 else ""))
+                                       + (f"\npacotes perdidos: {r['ruim']:.0%} da janela refeita" if r["ruim"] > 0 else "")
+                                       + (f"\ndefeito da FIFO reparado: {f.reparo.eventos} eventos" if f.reparo.eventos else ""))
         else:
             self.lbl_stats.config(text="")
 
@@ -817,7 +1082,8 @@ class App(tk.Tk):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--modelo", type=Path, help="padrão: o primeiro .joblib da pasta modelos/")
-    ap.add_argument("--porta", type=int, default=8766)
+    ap.add_argument("--serial", help="porta serial do sensor (ex.: COM3); sem ela usa o ESP32 achado ou o WebSocket")
+    ap.add_argument("--porta", type=int, default=8766, help="porta do WebSocket, para os simuladores")
     ap.add_argument("--rpm", type=float, default=1800, help="rotação aproximada do motor")
     ap.add_argument("--iniciar", action="store_true", help="já começa escutando")
     ap.add_argument("--shot", help="(dev) salva uma captura da janela e fecha")

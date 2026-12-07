@@ -12,8 +12,11 @@ Dê dois cliques em `run.bat` (cria o `.venv`, instala as dependências e abre a
    `rf_falhas.joblib`). Um arquivo inválido (não é um modelo deste projeto, ou usa features que o inferidor não calcula) é
    recusado e o modelo atual continua valendo. A barra lateral mostra o algoritmo, o treino, as entradas, as classes e o
    peso de cada grupo de features.
-2. **Iniciar escuta:** o inferidor passa a ser o servidor do sensor (no lugar do coletor). Aponte o ESP32 ou o simulador
-   para a URL mostrada (`ws://<ip deste PC>:8766/ws/device`). No simulador, é o campo de URL ao lado de *Conectar*.
+2. **Fonte do sinal e Iniciar escuta:** com o sensor real, escolha a **porta serial (UART/USB) do ESP32** (ele já vem marcada se
+   achar um ESP32-C3) e clique em *Iniciar escuta*: o inferidor lê os quadros direto da COM, confere o CRC, pede o `#HELLO` e
+   mostra as linhas `#STAT` do firmware (`ruins`, `overrun`, `fifopico`, `barramento`). Se o cabo sair, ele reconecta sozinho. A COM só
+   abre uma vez: **feche o coletor antes**. Para os **simuladores** escolha *WebSocket (simuladores)*: o inferidor vira o servidor
+   (`ws://<ip deste PC>:8766/ws/device`) e o simulador conecta nessa URL, no campo ao lado de *Conectar*.
 3. **Rotação aproximada:** informe o rpm do motor (1200, 1800, 2700...). O modelo trabalha em ordens da rotação e precisa
    saber onde procurar o 1×.
 4. Em ~6 s aparece o diagnóstico: falha atual, probabilidade por classe, linha do tempo dos últimos 2 min, onda e espectro
@@ -22,7 +25,16 @@ Dê dois cliques em `run.bat` (cria o `.venv`, instala as dependências e abre a
 Não rode junto com o coletor na mesma porta (o coletor usa 8765, o inferidor 8766). Fecha pelo botão da janela ou com
 Ctrl+C no terminal.
 
-Opções de linha de comando: `--modelo arquivo.joblib`, `--porta 8766`, `--rpm 1800`, `--iniciar` (já começa escutando).
+## Executável (`inferidor.exe`)
+
+`build.bat` gera `dist\inferidor.exe` (um arquivo só, sem console, ~60 MB, sem Python instalado na máquina de destino). O modelo
+`modelos\modelo_real.joblib` vai dentro; um `.joblib` colocado numa pasta `modelos` ao lado do `.exe` tem preferência, e
+`inferidor.json` (último modelo escolhido) também fica ao lado dele. Cortes de tamanho: `--optimize 2`, sem UPX (antivírus costuma
+reclamar), sem matplotlib/pandas/PIL e afins. Não dá para cortar mais com segurança: `pydoc`, `unittest` e partes do `scipy`
+(`spatial`, `optimize`) são importados por dentro do `joblib`/`scipy.signal`, e o scikit-learn precisa dos `--hidden-import`
+(o `.joblib` os usa ao abrir e o PyInstaller não os vê). Testado abrindo o `.exe` com o sensor real: modelo carregado, UART lida.
+
+Opções de linha de comando: `--modelo arquivo.joblib`, `--serial COM3`, `--porta 8766` (WebSocket), `--rpm 1800`, `--iniciar` (já começa escutando).
 
 ## Modelo treinado numa rotação só (`fr_hz`)
 
@@ -31,9 +43,18 @@ Se o `.joblib` traz `fr_hz` (como `modelos/modelo_real.joblib`, treinado a 22,7 
 mais de 1 Hz, aparece "rotação fora do regime do treino". Sem `fr_hz`, vale o comportamento antigo (rotação estimada; com o
 motor parado, uma neutra).
 
-**Atenção:** o sinal do sensor real tem o defeito de leitura da FIFO (trechos `0xFFFF` e eixos girados). O inferidor ainda
-**não repara** isso: com o defeito o resultado fica INCERTO ou errado. Dá para ver com `../simulator/simulador_real.py`
-(fonte "gravação real bruta").
+**Defeito de leitura da FIFO (reparo em tempo real, `Reparo` em `inferidor.py`):** o sensor com o firmware 0.3 devolve trechos
+`0xFFFF` e depois os eixos vêm girados. O firmware 0.4 descarta esses blocos na origem; o inferidor também repara, como rede de
+segurança (e para gravações/placas antigas): amostra morta ou salto > 0,3 g abre um trecho novo, cada trecho é girado até a gravidade
+cair onde estava (a referência do começo vem de `gravidade_g` no modelo, gravado por `coletas/adiciona_gravidade.py`; sem ela, confia
+no alinhamento do firmware) e trecho morto ou curto vira buraco, preenchido como pacote perdido. Atraso ≈ 77 ms. Medido repetindo as 8
+gravações brutas: acerto **0,988** com o reparo (igual ao reparo offline) contra **0,183** sem ele. O contador "defeito da FIFO
+reparado" na tela deve ficar em zero com o firmware 0.4.
+
+**Motor parado:** vibração (rms do pior eixo) abaixo de 10 mg mostra **MOTOR PARADO** e não classifica (o modelo não tem essa classe e
+dava NORMAL 90 % com o motor parado; medido: parado ≈ 2 mg, normal girando ≥ 28 mg). Com modelo de rotação fixa, se há vibração mas o
+1× na rotação do treino é menor que 8 mg (normal girando: ≥ 19 mg), o resultado é INCERTO ("sem 1×"), por exemplo sensor sendo
+manuseado ou motor em outra rotação.
 
 ## Como decide
 
