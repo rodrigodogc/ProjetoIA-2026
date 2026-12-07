@@ -1,0 +1,148 @@
+% Trechos de resultados tirados do artigo em 07/12/2026 (coletas reais de 11/11/2026), para reaproveitar.
+
+% ===== resumo =====
+Treinando com as gravações de um lado e testando no outro, o modelo obteve F1-macro de 1,00 e 0,99, à frente da regressão logística (0,82), do SVM (0,74) e do gradient boosting (0,55). O resultado vale para uma única sessão de coleta e uma única velocidade de rotação, e a seção de análise discute o que ainda falta para usar o sistema em campo.
+
+% ===== abstract =====
+Trained on the recordings from one side and tested on the other, the model reached a macro F1 of 1.00 and 0.99, ahead of logistic regression (0.82), SVM (0.74) and gradient boosting (0.55). The result holds for a single data collection session at a single rotation speed, and the analysis section discusses what is still needed before field use.
+
+% ===== resultados =====
+\section{Apresentação dos resultados}
+
+\subsection{Os sinais}
+
+A Figura~\ref{fig:espectros} mostra o espectro do eixo X nas quatro condições. O pico em 1$\times$ (22,7~Hz) cresce com o número de porcas nos dois lados do motor, e o 2$\times$ aparece com mais força nas classes médio e pesado. Os picos em 3$\times$ e 4$\times$ quase não mudam entre as classes.
+
+\begin{figure}[H]
+	\centering
+	\caption{Espectro do eixo X por classe, nos dois lados do motor}
+	\label{fig:espectros}
+	\includegraphics[width=\textwidth]{espectros.pdf}
+	\legend{Fonte: os autores. As linhas pontilhadas marcam os múltiplos da rotação (22,7~Hz).}
+\end{figure}
+
+A Figura~\ref{fig:porcas} resume essa relação: a amplitude em 1$\times$ vai de cerca de 30~mg sem porca a 170--180~mg com três porcas, e o RMS cresce de forma parecida. As curvas dos dois lados quase coincidem depois da correção do sinal. A projeção das 77 características em duas componentes principais (Figura~\ref{fig:pca}) separa as quatro classes ao longo da primeira componente, que concentra 39\% da variância, e o lado do sensor só desloca os pontos na segunda.
+
+\begin{figure}[H]
+	\centering
+	\caption{Amplitude em 1$\times$ e RMS do eixo X em função do número de porcas}
+	\label{fig:porcas}
+	\includegraphics[width=\textwidth]{resposta_porcas.pdf}
+	\legend{Fonte: os autores. Pontos: mediana das janelas; faixa: do primeiro ao terceiro quartil.}
+\end{figure}
+
+\begin{figure}[H]
+	\centering
+	\caption{Janelas projetadas nas duas primeiras componentes principais}
+	\label{fig:pca}
+	\includegraphics[width=0.62\textwidth]{pca.pdf}
+	\legend{Fonte: os autores. Círculos: lado esquerdo (le); triângulos: lado direito (ld).}
+\end{figure}
+
+\subsection{Comparação dos modelos}
+
+A Tabela~\ref{tab:modelos} traz o F1-macro de cada modelo na validação entre lados. O Random Forest teve o maior valor nos dois sentidos, sem empate dentro de 0,01, e foi o modelo escolhido.
+
+\begin{table}[H]
+	\centering
+	\caption{F1-macro na validação entre lados}
+	\label{tab:modelos}
+	\begin{tabular}{lccc}
+		\toprule
+		Modelo & treina le, testa ld & treina ld, testa le & média \\
+		\midrule
+		Regressão logística & 0,858 & 0,774 & 0,816 \\
+		\textbf{Random Forest} & \textbf{1,000} & \textbf{0,991} & \textbf{0,995} \\
+		Extra Trees & 1,000 & 0,886 & 0,943 \\
+		SVM (RBF) & 0,646 & 0,824 & 0,735 \\
+		Gradient boosting & 0,673 & 0,437 & 0,555 \\
+		\bottomrule
+	\end{tabular}
+	\legend{Fonte: os autores.}
+\end{table}
+
+\subsection{Desempenho do Random Forest}
+
+A Figura~\ref{fig:confusao} mostra as matrizes de confusão. Treinado no lado esquerdo, o modelo acertou as 305 janelas do lado direito. No sentido contrário, errou uma das 126 janelas, uma janela da classe pesado classificada como médio, e chegou a acurácia de 0,992. A Tabela~\ref{tab:classes} detalha as métricas por classe. Em nenhum dos sentidos uma janela com desbalanceamento foi classificada como normal, nem o contrário.
+
+\begin{figure}[H]
+	\centering
+	\caption{Matrizes de confusão do Random Forest na validação entre lados}
+	\label{fig:confusao}
+	\includegraphics[width=0.9\textwidth]{confusao.pdf}
+	\legend{Fonte: os autores. Números: quantidade de janelas.}
+\end{figure}
+
+\begin{table}[H]
+	\centering
+	\caption{Precisão, recall e F1 do Random Forest por classe}
+	\label{tab:classes}
+	\footnotesize
+	\begin{tabular}{l cccc cccc}
+		\toprule
+		& \multicolumn{4}{c}{treina le, testa ld} & \multicolumn{4}{c}{treina ld, testa le} \\
+		\cmidrule(lr){2-5} \cmidrule(lr){6-9}
+		Classe & precisão & recall & F1 & janelas & precisão & recall & F1 & janelas \\
+		\midrule
+		normal & 1,00 & 1,00 & 1,00 & 77 & 1,00 & 1,00 & 1,00 & 44 \\
+		leve & 1,00 & 1,00 & 1,00 & 79 & 1,00 & 1,00 & 1,00 & 27 \\
+		médio & 1,00 & 1,00 & 1,00 & 70 & 0,96 & 1,00 & 0,98 & 27 \\
+		pesado & 1,00 & 1,00 & 1,00 & 79 & 1,00 & 0,96 & 0,98 & 28 \\
+		\midrule
+		F1-macro & \multicolumn{4}{c}{1,000} & \multicolumn{4}{c}{0,991} \\
+		\bottomrule
+	\end{tabular}
+	\legend{Fonte: os autores.}
+\end{table}
+
+Repetindo a validação com dez sementes aleatórias diferentes, o F1-macro médio ficou em 0,997, com desvio-padrão de 0,003 e mínimo de 0,991. O número de árvores pesa no resultado: uma árvore isolada obteve F1-macro de 0,68, dez árvores chegaram a 0,82, cinquenta a 0,97, e a partir de cem o valor se estabiliza acima de 0,98.
+
+Sem a correção do sinal, o mesmo modelo cai para F1-macro de 0,87 (0,96 treinando no lado esquerdo e 0,77 no direito). Classificar uma janela de 2~s, incluindo o cálculo das características, leva cerca de 30~ms num computador pessoal, 1,5\% da duração da janela, o que permite o diagnóstico em tempo real. O mesmo modelo foi integrado a um aplicativo que lê o sensor pela USB e mostra a classe a cada segundo.
+
+\subsection{O que o modelo aprendeu}
+
+A Figura~\ref{fig:arvore} mostra uma das 300 árvores da floresta. Ela separa a classe pesado pela fração de energia em alta frequência do eixo X (\texttt{hf\_x}), depois a classe médio pela energia entre 10 e 50~Hz (\texttt{b10\_50\_x}) e, por fim, leve e normal pelo centroide espectral (\texttt{centroid\_x}). Outras árvores usam outras perguntas, porque cada uma vê uma amostra diferente e um sorteio diferente de características.
+
+\begin{figure}[H]
+	\centering
+	\caption{Uma das 300 árvores do Random Forest treinado com todas as janelas}
+	\label{fig:arvore}
+	\includegraphics[width=\textwidth]{arvore.pdf}
+	\legend{Fonte: os autores. \textquotedblleft{}Amostras'' é a fração da amostra \emph{bootstrap} que chega ao nó; \textquotedblleft{}proporção'' segue a ordem leve, médio, pesado, normal.}
+\end{figure}
+
+A importância somada sobre todas as árvores (Figura~\ref{fig:importancia}) confirma que o modelo usa várias famílias ao mesmo tempo. As mais usadas foram a forma do espectro (29\% da importância), as ordens da rotação (25\%) e o RMS e a curtose (23\%). Entre as características isoladas aparecem o centroide espectral, a energia entre 10 e 50~Hz, o RMS e a amplitude em 1$\times$ do eixo X, todas ligadas ao aumento da vibração na frequência de rotação.
+
+\begin{figure}[H]
+	\centering
+	\caption{Importância das características no Random Forest}
+	\label{fig:importancia}
+	\includegraphics[width=\textwidth]{importancia.pdf}
+	\legend{Fonte: os autores. À esquerda, as 12 características mais importantes; à direita, a soma por família.}
+\end{figure}
+
+% ----------------------------------------------------------
+% Análise
+% ----------------------------------------------------------
+\section{Análise dos resultados}
+
+O Random Forest classificou corretamente a severidade do desbalanceamento em 430 das 431 janelas, com o sensor numa posição diferente da usada no treino. O único erro trocou duas classes vizinhas (pesado por médio), e o modelo nunca confundiu um motor desbalanceado com um normal, que é o erro mais caro na prática. O resultado concorda com a física do problema: as características que mais pesam crescem com a massa no eixo, como mostram as Figuras~\ref{fig:espectros} e~\ref{fig:porcas}.
+
+A comparação entre modelos mostra a vantagem de combinar árvores. A regressão logística traça fronteiras lineares e ficou em 0,82; o SVM e o gradient boosting tiveram resultados muito diferentes entre os dois sentidos, sinal de que se ajustaram à posição do sensor usada no treino. O Random Forest teve o melhor resultado e também o mais estável, e a variação com o número de árvores mostra o efeito da média: uma árvore sozinha fica em F1-macro de 0,68, e a média de 300 árvores chega a 0,99.
+
+Como vantagens, o sistema usa um sensor e um microcontrolador de baixo custo, treina em cerca de um segundo, classifica em tempo real e permite interpretar a decisão. Entre as desvantagens, o modelo depende de amplitudes absolutas, então uma fixação diferente do sensor ou outro motor exigem novo treino, e ele sempre responde com uma das quatro classes que conhece, mesmo diante de uma falha nova.
+
+Os números altos precisam ser lidos com cuidado. Todas as gravações vieram de uma única sessão de coleta, no mesmo dia e na mesma velocidade, e há só quatro gravações de teste em cada sentido. As quatro classes já se separam pelo nível geral de vibração, o que torna a tarefa mais fácil do que um diagnóstico de campo. O ruído do motor obrigou a corrigir o sinal, e a correção pode deixar pequenos artefatos em baixa frequência, faixa de algumas características importantes; um subconjunto sem as bandas e a forma do espectro (53 características) obteve F1-macro de 0,98 e depende menos desses artefatos.
+
+Ficaram de fora deste trabalho: coletas em várias sessões, com o sensor remontado a cada uma; outras velocidades de rotação; a condição de motor parado no conjunto de treino; e outras falhas planejadas, como folga na fixação e desalinhamento. Falhas de rolamento também ficaram fora, porque não podiam ser provocadas na bancada. A mudança no firmware que descarta as leituras afetadas pelo ruído foi testada apenas com o motor parado.
+
+
+
+% ===== finais =====
+
+O trabalho montou um sistema completo de diagnóstico de desbalanceamento por vibração, do sensor ao classificador, com componentes de baixo custo. Um Random Forest treinado com 77 características espectrais e temporais distinguiu quatro níveis de desbalanceamento com F1-macro de 0,99 a 1,00, testado com o sensor num lado do motor diferente do usado no treino, e superou a regressão logística, o SVM, o Extra Trees e o gradient boosting nas mesmas condições.
+
+A coleta também mostrou o peso da qualidade do sinal: sem corrigir os trechos afetados pelo ruído do motor, o F1-macro caiu de 0,99 para 0,87. Os próximos passos são coletar dados em várias sessões e velocidades, incluir as classes de motor parado, folga e desalinhamento, e validar o modelo com o sensor remontado entre as coletas, para medir quanto o resultado se mantém fora da bancada em que foi obtido.
+
+% ===== intro =====
+e foi o melhor entre os modelos comparados na validação descrita na seção~\ref{sec:metodologia}.

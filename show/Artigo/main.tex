@@ -1,0 +1,402 @@
+% abtex2-modelo-artigo.tex, v-1.9.2 laurocesar
+% Copyright 2012-2014 by abnTeX2 group at http://abntex2.googlecode.com/
+%
+
+% ------------------------------------------------------------------------
+% ------------------------------------------------------------------------
+% abnTeX2: Modelo de Artigo Acadêmico em conformidade com
+% ABNT NBR 6022:2003: Informação e documentação - Artigo em publicação
+% periódica científica impressa - Apresentação
+% ------------------------------------------------------------------------
+% ------------------------------------------------------------------------
+
+\documentclass[
+	% -- opções da classe memoir --
+	article,			% indica que é um artigo acadêmico
+	11pt,				% tamanho da fonte
+	oneside,			% para impressão apenas no verso. Oposto a twoside
+	a4paper,			% tamanho do papel.
+	% -- opções da classe abntex2 --
+	%chapter=TITLE,		% títulos de capítulos convertidos em letras maiúsculas
+	%section=TITLE,		% títulos de seções convertidos em letras maiúsculas
+	%subsection=TITLE,	% títulos de subseções convertidos em letras maiúsculas
+	%subsubsection=TITLE % títulos de subsubseções convertidos em letras maiúsculas
+	% -- opções do pacote babel --
+	english,			% idioma adicional para hifenização
+	brazil,				% o último idioma é o principal do documento
+	sumario=tradicional
+	]{abntex2}
+
+
+% ---
+% PACOTES
+% ---
+
+% ---
+% Pacotes fundamentais
+% ---
+\usepackage{lmodern}			% Usa a fonte Latin Modern
+\usepackage[T1]{fontenc}		% Selecao de codigos de fonte.
+\usepackage[utf8]{inputenc}		% Codificacao do documento (conversão automática dos acentos)
+\usepackage{indentfirst}		% Indenta o primeiro parágrafo de cada seção.
+\usepackage{nomencl} 			% Lista de simbolos
+\usepackage{color}				% Controle das cores
+\usepackage{graphicx}			% Inclusão de gráficos
+\usepackage{microtype} 			% para melhorias de justificação
+% ---
+
+% ---
+% Pacotes adicionais
+% ---
+\usepackage{amsmath}			% equações
+\usepackage{booktabs}			% tabelas
+\usepackage{float}				% posicionamento [H]
+\usepackage{tikz}				% diagramas
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit}
+\graphicspath{{figuras/}{./}}
+% corrige o erro "\theforeigntitle" do abnTeX2 no TeX Live 2019
+\providecommand{\theforeigntitle}{}
+% corrige o erro "	heforeigntitle" do abnTeX2 no TeX Live 2019
+\providecommand{	heforeigntitle}{}
+% ---
+
+% ---
+% Pacotes de citações
+% ---
+\usepackage[brazilian,hyperpageref]{backref}	 % Paginas com as citações na bibl
+\usepackage[alf]{abntex2cite}	% Citações padrão ABNT
+% ---
+
+% ---
+% Configurações do pacote backref
+% Usado sem a opção hyperpageref de backref
+\renewcommand{\backrefpagesname}{Citado na(s) página(s):~}
+% Texto padrão antes do número das páginas
+\renewcommand{\backref}{}
+% Define os textos da citação
+\renewcommand*{\backrefalt}[4]{
+	\ifcase #1 %
+		Nenhuma citação no texto.%
+	\or
+		Citado na página #2.%
+	\else
+		Citado #1 vezes nas páginas #2.%
+	\fi}%
+% ---
+
+% ---
+% Informações de dados para CAPA e FOLHA DE ROSTO
+% ---
+\titulo{Classificação de falhas em motores elétricos com dados de vibração}
+\autor{Marcos Barros Carvalho Melo \and
+        Nayara Nilana Soares de Souza \and
+        Rodrigo Rocha da Silva}
+\local{Brasil}
+\data{2026}
+% ---
+
+% ---
+% Configurações de aparência do PDF final
+
+% alterando o aspecto da cor azul
+\definecolor{blue}{RGB}{41,5,195}
+
+% cores das classes (as mesmas das figuras)
+\definecolor{cnormal}{HTML}{4C78A8}
+\definecolor{cleve}{HTML}{D9A800}
+\definecolor{cmedio}{HTML}{F28E2B}
+\definecolor{cpesado}{HTML}{B22222}
+
+% informações do PDF
+\makeatletter
+\hypersetup{
+     	%pagebackref=true,
+		pdftitle={\@title},
+		pdfauthor={\@author},
+    	pdfsubject={Classificação de desbalanceamento em motor elétrico por vibração com Random Forest},
+	    pdfcreator={LaTeX with abnTeX2},
+		pdfkeywords={vibração}{random forest}{desbalanceamento}{aprendizado de máquina},
+		colorlinks=true,       		% false: boxed links; true: colored links
+    	linkcolor=blue,          	% color of internal links
+    	citecolor=blue,        		% color of links to bibliography
+    	filecolor=magenta,      		% color of file links
+		urlcolor=blue,
+		bookmarksdepth=4
+}
+\makeatother
+% ---
+
+% ---
+% compila o indice
+% ---
+\makeindex
+% ---
+
+% ---
+% Altera as margens padrões
+% ---
+\setlrmarginsandblock{3cm}{3cm}{*}
+\setulmarginsandblock{3cm}{3cm}{*}
+\checkandfixthelayout
+% ---
+
+% ---
+% Espaçamentos entre linhas e parágrafos
+% ---
+
+% O tamanho do parágrafo é dado por:
+\setlength{\parindent}{1.3cm}
+
+% Controle do espaçamento entre um parágrafo e outro:
+\setlength{\parskip}{0.2cm}  % tente também \onelineskip
+
+% Espaçamento simples
+\SingleSpacing
+
+% ----
+% Início do documento
+% ----
+\begin{document}
+
+% Retira espaço extra obsoleto entre as frases.
+\frenchspacing
+
+% ----------------------------------------------------------
+% ELEMENTOS PRÉ-TEXTUAIS
+% ----------------------------------------------------------
+
+% página de titulo
+\maketitle
+
+% resumo em português
+\begin{resumoumacoluna}
+É possível categorizar severidade de desbalanceamento em motores elétricos através de medições de sua vibração. Ao treinar um modelo de inteligêcia artificial com esses dados, conseguimos monitorar e prever quando será necessário reparos do equipamento, antes que o desbalanceamento prejudique o processo ou os operadores. Neste trabalho, um acelerômetro de três eixos (LSM6DS3, lido por um ESP32-C3 a 1666~Hz) foi preso à carcaça de um motor em bancada, e o desbalanceamento foi provocado com uma, duas ou três porcas presas ao eixo. Foram gravados 12 minutos de vibração em quatro condições (normal, leve, médio e pesado), com o sensor em dois lados do motor. Cada janela de 2~s foi descrita por 77 características espectrais e temporais e classificada por um Random Forest. \textcolor{red}{[Resultados do teste: a completar.]}
+
+ \vspace{\onelineskip}
+
+ \noindent
+ \textbf{Palavras-chaves}: previsão de falhas. vibração. motor. inteligência artificial. random forest.
+\end{resumoumacoluna}
+
+% ----------------------------------------------------------
+% ELEMENTOS TEXTUAIS
+% ----------------------------------------------------------
+\textual
+
+% ----------------------------------------------------------
+% Introdução
+% ----------------------------------------------------------
+\section*{Introdução}
+\addcontentsline{toc}{section}{Introdução}
+
+Máquinas elétricas, especialmente motores, estão presentes em áreas diversas do mundo moderno e desempenham papéis indispensáveis em processos industriais como os conhecemos, então é crítico que cada um desses equipamentos estejam funcionando de forma contínua, estável e previsível. O uso contínuo de tais máquinas, porém, inevitavelmente causa desgaste em seus rolamentos e eixos, que fazem com que o centro de massa do seu rotor se torne desbalanceado. Com o centro de massa fora do eixo de rotação, surge uma força centrífuga que gira junto com o eixo, na frequência de rotação, e se transmite aos mancais e à carcaça \cite{randall2011}.
+
+O desbalanceamento pode causar aquecimento suficiente para degradar consideravelmente o isolamento do estator, levando a uma redução do tempo de vida útil do motor. \cite{rotmachine}. Segundo \citeonline{alsaedi2014}, falhas mecânicas contabilizam mais de 40\% dos defeitos em motores elétricos, e que o aumento da temperatura também é fonte de erros mecânicos, criando então um ciclo de defeitos exarcebando defeitos.
+
+A análise de tais erros é tradicionalmente feita por levantamentos de corrente e tensão que exigem múltiplas baterias de teste e interrupção do processo para realiza-los. A análise de vibração permite acompanhar a máquina em funcionamento: um acelerômetro na carcaça registra a vibração e o espectro mostra em que frequências a energia aparece. No desbalanceamento, o sinal característico é um pico na frequência de rotação (componente 1$\times$), cuja amplitude cresce com a massa excêntrica \cite{randall2011}.
+
+Interpretar esses espectros depende de um especialista, e regras fixas, como limiares de amplitude, mudam de uma máquina para outra. Por isso a área de diagnóstico de falhas adotou o aprendizado de máquina: o classificador aprende, a partir de exemplos rotulados, a relação entre as características do sinal e a condição da máquina, mesmo quando essa relação é não linear e envolve vários eixos e frequências ao mesmo tempo \cite{lei2020}. As alternativas vão de modelos lineares, como a regressão logística, a máquinas de vetores de suporte (SVM), conjuntos de árvores de decisão e redes neurais profundas, que extraem as características direto do sinal bruto. As redes profundas pedem muitos dados de condições e montagens diferentes, e um conjunto pequeno favorece modelos que trabalham sobre características escolhidas com base na física do problema \cite{lei2020}.
+
+Este trabalho propõe um sistema de baixo custo que classifica o grau de desbalanceamento de um motor a partir da vibração medida na carcaça. O sensor é um acelerômetro MEMS ligado a um microcontrolador ESP32-C3, os dados chegam ao computador por USB e um classificador Random Forest \cite{breiman2001} indica a condição a cada 2~s de sinal. O Random Forest foi escolhido por quatro motivos: funciona bem com poucas centenas de exemplos e dezenas de características, não exige normalizar as variáveis, permite ver quais características pesam na decisão e é comparado com outros classificadores na validação descrita na seção~\ref{sec:metodologia}.
+
+% ----------------------------------------------------------
+% Metodologia
+% ----------------------------------------------------------
+\section{Metodologia}
+\label{sec:metodologia}
+
+% Notas originais do roteiro (mantidas como comentário):
+% [acoplar sensor na carcaça do motor(lembrar de especificar dados do motor e do sensor usado)]
+% [3-4 testes para levantamento de dados. 1 sem carga, restante com carga crescente de PESO]
+% [cada teste levou 1 minuto de gravação]
+% [dados são usados para treinar uma RandomForest com SPECS]
+% [são refeitos os testes e conferidos os resultados]
+
+A Figura~\ref{fig:fluxo} resume o sistema. O código (firmware, coletor, análise e aplicativo de diagnóstico ao vivo) foi escrito em C++ e Python, e a parte de aprendizado de máquina usa a biblioteca scikit-learn \cite{pedregosa2011}.
+
+\begin{figure}[H]
+	\centering
+	\caption{Etapas do sistema, do sensor ao diagnóstico}
+	\label{fig:fluxo}
+	\begin{tikzpicture}[
+		node distance=4mm,
+		bloco/.style={draw, rounded corners=3pt, align=center, font=\footnotesize, minimum height=11mm, text width=19mm, fill=#1!12, draw=#1!70!black},
+		seta/.style={-{Stealth[length=2mm]}, thick, gray!70!black}]
+		\node[bloco=cnormal] (s) {Acelerômetro\\LSM6DS3\\1666 Hz, 3 eixos};
+		\node[bloco=cnormal, right=of s] (c) {ESP32-C3\\serial USB};
+		\node[bloco=cleve, right=of c] (r) {Correção do\\sinal e janelas\\de 2 s};
+		\node[bloco=cmedio, right=of r] (f) {77\\características};
+		\node[bloco=cpesado, right=of f] (m) {Random\\Forest\\(300 árvores)};
+		\draw[seta] (s) -- (c); \draw[seta] (c) -- (r); \draw[seta] (r) -- (f); \draw[seta] (f) -- (m);
+		\node[below=3mm of m, font=\footnotesize, align=center] {normal, leve,\\médio ou pesado};
+	\end{tikzpicture}
+	\legend{Fonte: os autores.}
+\end{figure}
+
+\subsection{Bancada e coleta dos dados}
+
+O acelerômetro LSM6DS3 \cite{lsm6ds3} foi configurado com taxa de 1666~amostras/s por eixo e escala de $\pm 4$~g (resolução de 0,122~mg). Ele foi fixado na chapa ao lado do eixo do motor com o eixo X radial horizontal, o Y paralelo ao eixo do motor (axial) e o Z vertical. O ESP32-C3 lê a memória FIFO do sensor por I$^2$C e envia pacotes de 64 amostras, com número de sequência e verificação CRC, pela porta USB. \textcolor{red}{[Completar: modelo, potência e alimentação do motor, e massa das porcas.]}
+
+O desbalanceamento foi provocado com porcas presas ao eixo, sempre no mesmo ponto: nenhuma porca (classe \emph{normal}), uma (\emph{leve}), duas (\emph{médio}) e três (\emph{pesado}). Cada condição foi gravada por 90~s com o sensor no lado esquerdo do motor (\emph{le}) e repetida com o sensor no lado direito (\emph{ld}), num total de oito gravações e 12~minutos de sinal. O motor girou a 22,7~Hz (1362~rpm) em todas elas, valor medido no espectro.
+
+\subsection{Ruído eletromagnético do motor}
+
+O ruído eletromagnético gerado pelo motor foi o principal obstáculo da coleta. A primeira versão do sistema enviava os dados por Wi-Fi, e a interferência derrubava a conexão com frequência; por isso a coleta passou a ser feita por cabo USB. O ruído também atingiu os fios entre o sensor e o microcontrolador. Algumas dezenas de vezes por gravação, a leitura devolveu valores inválidos (\texttt{0xFFFF}) e, a partir daí, os eixos chegaram trocados de posição (Figura~\ref{fig:defeito}). O problema foi bem mais frequente com o sensor no lado esquerdo do motor, com 164 a 214 ocorrências por gravação, contra 31 a 48 no lado direito.
+
+\begin{figure}[H]
+	\centering
+	\caption{Valores brutos dos três eixos em torno de um evento de leitura inválida}
+	\label{fig:defeito}
+	\includegraphics[width=0.85\textwidth]{defeito_fifo.pdf}
+	\legend{Fonte: os autores. Depois das amostras inválidas (faixa cinza), a gravidade ($\approx$1~g) passa do eixo Z para o Y.}
+\end{figure}
+
+Esses trechos foram corrigidos por software antes da extração de características, sem usar o rótulo das classes, e o firmware foi alterado depois da coleta para descartar as leituras inválidas na origem.
+
+\subsection{Extração de características}
+
+O sinal foi cortado em janelas de 2~s com 50\% de sobreposição. Sete janelas de uma gravação em que o motor desacelerou foram descartadas por um critério automático (pico de 1$\times$ longe de 22,7~Hz), e restaram 431 janelas: 305 do lado direito e 126 do esquerdo, que perdeu mais janelas por causa do ruído.
+
+De cada janela foram extraídas 77 características, agrupadas na Tabela~\ref{tab:features}. A maior parte é medida em \emph{ordens} da rotação, isto é, em múltiplos da frequência de rotação $f_r$: a amplitude em 1$\times f_r$ cresce com o desbalanceamento, e as demais ordens descrevem outros tipos de falha \cite{randall2011}.
+
+\begin{table}[H]
+	\centering
+	\caption{Características extraídas de cada janela de 2~s}
+	\label{tab:features}
+	\footnotesize
+	\begin{tabular}{p{3.2cm}cp{8.3cm}}
+		\toprule
+		Família & Qtd. & Descrição \\
+		\midrule
+		Ordens & 33 & amplitude do espectro em 0,5$\times$ a 8$\times f_r$, nos três eixos \\
+		Bandas & 18 & energia em seis faixas de frequência (2 a 800~Hz), por eixo \\
+		Tempo & 9 & valor RMS, curtose e fator de crista, por eixo \\
+		Razões & 9 & razões entre ordens (0,5$\times$/1$\times$, 2$\times$/1$\times$, 3$\times$/1$\times$), por eixo \\
+		Forma do espectro & 6 & centroide espectral e fração de energia em alta frequência, por eixo \\
+		Axial/radial & 2 & razão entre a vibração axial (Y) e a radial (X, Z) \\
+		\bottomrule
+	\end{tabular}
+	\legend{Fonte: os autores.}
+\end{table}
+
+\subsection{Random Forest}
+
+Uma árvore de decisão classifica um exemplo fazendo uma sequência de perguntas do tipo \textquotedblleft{}a característica $x_j$ é menor que o limiar $t$?'' até chegar a uma folha, que indica a classe \cite{russell2021}. No treino, cada nó escolhe a pergunta que deixa os dois grupos resultantes mais puros. O scikit-learn mede a pureza pelo índice de Gini de um nó com proporções $p_k$ de cada classe $k$:
+\begin{equation}
+	G = 1 - \sum_{k=1}^{K} p_k^2,
+\end{equation}
+que vale zero quando o nó só tem uma classe e 0,75 quando as quatro classes aparecem em proporções iguais. Uma árvore sozinha é fácil de interpretar, mas muda muito com pequenas alterações nos dados de treino e tende a decorar os exemplos.
+
+O Random Forest \cite{breiman2001} combina muitas árvores diferentes entre si para reduzir essa variância (Figura~\ref{fig:rf}). Cada árvore é treinada com uma amostra \emph{bootstrap} das janelas, sorteada com reposição, técnica chamada \emph{bagging} \cite{breiman1996}. Além disso, em cada nó só um subconjunto aleatório de $\sqrt{77} \approx 9$ características pode ser usado, o que impede que todas as árvores comecem pela mesma pergunta. Na classificação, cada árvore $h_b$ dá a probabilidade de cada classe e a floresta usa a média:
+\begin{equation}
+	\hat{P}(k \mid \mathbf{x}) = \frac{1}{B} \sum_{b=1}^{B} P_b(k \mid \mathbf{x}), \qquad \hat{y} = \arg\max_k \hat{P}(k \mid \mathbf{x}).
+\end{equation}
+Os erros de árvores pouco correlacionadas tendem a se cancelar na média. A soma, em todas as árvores, da redução de Gini obtida por cada característica dá a sua importância, usada na seção de resultados para ver o que o modelo aprendeu.
+
+\begin{figure}[H]
+	\centering
+	\caption{Funcionamento do Random Forest: árvores treinadas com amostras e características sorteadas votam na classe}
+	\label{fig:rf}
+	\begin{tikzpicture}[
+		font=\footnotesize,
+		no/.style={circle, draw=gray!60!black, fill=white, minimum size=3.2mm, inner sep=0pt},
+		folha/.style={circle, draw=gray!60!black, minimum size=3.2mm, inner sep=0pt, fill=#1},
+		seta/.style={-{Stealth[length=1.8mm]}, gray!70!black},
+		caixa/.style={draw, rounded corners=3pt, align=center, fill=gray!8}]
+		\node[caixa] (x) at (0, 0) {janela $\mathbf{x}$\\(77 características)};
+		\foreach \i/\dx/\c/\nome in {1/-4.2/cmedio/médio, 2/-1.4/cpesado/pesado, 3/1.4/cmedio/médio, 4/4.2/cmedio/médio} {
+			\begin{scope}[shift={(\dx, -1.6)}]
+				\node[no] (r\i) at (0, 0) {};
+				\node[no] (a\i) at (-0.5, -0.6) {};
+				\node[folha=\c] (b\i) at (0.5, -0.6) {};
+				\node[folha=cnormal] (c\i) at (-0.85, -1.2) {};
+				\node[folha=cleve] (d\i) at (-0.15, -1.2) {};
+				\draw (r\i) -- (a\i); \draw (r\i) -- (b\i); \draw (a\i) -- (c\i); \draw (a\i) -- (d\i);
+				\node[font=\scriptsize] at (0, 0.45) {árvore \i};
+				\node[font=\scriptsize] (v\i) at (0, -1.85) {voto: \nome};
+			\end{scope}
+			\draw[seta] (x.south) -- ([yshift=2mm]r\i.north);
+		}
+		\node at (5.6, -2.2) {$\cdots$ (300)};
+		\node[caixa, fill=cmedio!20] (y) at (0, -4.6) {média das probabilidades $\Rightarrow$ classe \textbf{médio}};
+		\foreach \i in {1,...,4} \draw[seta] (v\i.south) -- (y.north);
+	\end{tikzpicture}
+	\legend{Fonte: os autores, com base em \citeonline{breiman2001}.}
+\end{figure}
+
+O modelo usou 300 árvores, sem limite de profundidade, e pesos de classe inversamente proporcionais à frequência de cada classe na amostra \emph{bootstrap} (opção \texttt{balanced\_subsample} do scikit-learn), para compensar o menor número de janelas do lado esquerdo.
+
+\subsection{Validação e métricas}
+
+Janelas vizinhas de uma mesma gravação são quase iguais. Se fossem sorteadas entre treino e teste, o teste mediria a memória do modelo e não a sua capacidade de generalizar. A validação foi feita, portanto, \emph{entre lados}: o modelo é treinado com as quatro gravações de um lado do motor e testado nas quatro do outro, nos dois sentidos. O teste vê o sensor numa posição e numa orientação que o treino não viu.
+
+As métricas foram a acurácia, a precisão, a revocação (\emph{recall}) e o F1 de cada classe, e o F1-macro, que é a média simples dos F1 das quatro classes e não favorece a classe com mais janelas. Para uma classe $k$, com VP, FP e FN os verdadeiros positivos, falsos positivos e falsos negativos:
+\begin{equation}
+	\text{precisão} = \frac{VP}{VP+FP}, \qquad \text{recall} = \frac{VP}{VP+FN}, \qquad F_1 = \frac{2 \cdot \text{precisão} \cdot \text{recall}}{\text{precisão} + \text{recall}}.
+\end{equation}
+O Random Forest foi comparado com a regressão logística, o SVM com núcleo RBF, o Extra Trees e o gradient boosting, todos com as mesmas características e a mesma validação. A regra de escolha foi fixada antes de ver os resultados: vence o maior F1-macro médio e, em empate (diferença até 0,01), o modelo mais simples. Antes da coleta, o mesmo processo foi desenvolvido e testado sobre dados de um simulador de vibração escrito pelo grupo.
+
+% ----------------------------------------------------------
+% Resultados
+% ----------------------------------------------------------
+\section{Apresentação dos resultados}
+
+\textcolor{red}{[A completar com os resultados do teste: comparação dos modelos, matriz de confusão, precisão, recall e F1 por classe, uma árvore da floresta e a importância das características.]}
+
+\section{Análise dos resultados}
+
+\textcolor{red}{[A completar com a análise dos resultados do teste.]}
+
+Como vantagens, o sistema usa um sensor e um microcontrolador de baixo custo e um modelo leve, que classifica em tempo real e permite ver quais características pesam na decisão. Entre as desvantagens, o modelo depende de amplitudes absolutas, então uma fixação diferente do sensor ou outro motor exigem novo treino, e ele sempre responde com uma das quatro classes que conhece, mesmo diante de uma falha nova.
+
+Ficaram de fora deste trabalho: coletas em várias sessões, com o sensor remontado a cada uma; outras velocidades de rotação; a condição de motor parado no conjunto de treino; e outras falhas planejadas, como folga na fixação e desalinhamento. Falhas de rolamento também ficaram fora, porque não podiam ser provocadas na bancada. A mudança no firmware que descarta as leituras afetadas pelo ruído foi testada apenas com o motor parado.
+
+% ---
+% Finaliza a parte no bookmark do PDF, para que se inicie o bookmark na raiz
+% ---
+\bookmarksetup{startatroot}%
+% ---
+
+% ---
+% Conclusão
+% ---
+\section*{Considerações finais}
+\addcontentsline{toc}{section}{Considerações finais}
+
+O trabalho montou um sistema completo de diagnóstico de desbalanceamento por vibração, do sensor ao classificador, com componentes de baixo custo. Um Random Forest classifica cada janela de 2~s de sinal em quatro níveis de desbalanceamento a partir de 77 características espectrais e temporais. \textcolor{red}{[Completar com o desempenho obtido no teste.]}
+
+A coleta também mostrou o peso da qualidade do sinal: o ruído eletromagnético do motor obrigou a trocar o Wi-Fi pelo cabo USB e a corrigir as leituras afetadas antes do treino. Os próximos passos são coletar dados em várias sessões e velocidades, incluir as classes de motor parado, folga e desalinhamento, e validar o modelo com o sensor remontado entre as coletas.
+
+% ----------------------------------------------------------
+% ELEMENTOS PÓS-TEXTUAIS
+% ----------------------------------------------------------
+\postextual
+
+% ---
+% Título e resumo em língua estrangeira
+% ---
+
+% titulo em inglês
+\titulo{Fault classification in electric motors using vibration data}
+\emptythanks
+\maketitle
+
+% resumo em inglês
+\renewcommand{\resumoname}{Abstract}
+\begin{resumoumacoluna}
+ \begin{otherlanguage*}{english}
+It is possible to categorize the severity of the unbalance present on electric motors through measurements of its vibration. By training an artificial intelligence model on this data, we can monitor and predict when repairs are necessary for the equipment, before its unbalance impacts both the process at large or its operators. In this work, a three-axis accelerometer (LSM6DS3, read by an ESP32-C3 at 1666~Hz) was attached to the housing of a bench motor, and unbalance was created by fastening one, two or three nuts to the shaft. Twelve minutes of vibration were recorded under four conditions (normal, light, medium and heavy), with the sensor on two sides of the motor. Each 2~s window was described by 77 spectral and time-domain features and classified by a Random Forest. \textcolor{red}{[Test results: to be added.]}
+
+   \vspace{\onelineskip}
+
+   \noindent
+   \textbf{Key-words}: failure prediction. vibration. motor. artificial intelligence. random forest.
+ \end{otherlanguage*}
+\end{resumoumacoluna}
+
+% ----------------------------------------------------------
+% Referências bibliográficas
+% ----------------------------------------------------------
+\bibliography{abntex2-modelo-references}
+
+\end{document}

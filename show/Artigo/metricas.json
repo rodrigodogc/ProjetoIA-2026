@@ -1,0 +1,321 @@
+{
+  "janelas": 431,
+  "features": 77,
+  "janelas_por_classe_lado": {
+    "desbalanceado_leve|ld": 79,
+    "desbalanceado_leve|le": 27,
+    "desbalanceado_medio|ld": 70,
+    "desbalanceado_medio|le": 27,
+    "desbalanceado_pesado|ld": 79,
+    "desbalanceado_pesado|le": 28,
+    "normal|ld": 77,
+    "normal|le": 44
+  },
+  "dobras": {
+    "le → ld": {
+      "acuracia": 1.0,
+      "acuracia_balanceada": 1.0,
+      "f1_macro": 1.0,
+      "kappa": 1.0,
+      "auc_macro_ovr": 1.0,
+      "por_classe": {
+        "normal": {
+          "precisao": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "suporte": 77
+        },
+        "desbalanceado_leve": {
+          "precisao": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "suporte": 79
+        },
+        "desbalanceado_medio": {
+          "precisao": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "suporte": 70
+        },
+        "desbalanceado_pesado": {
+          "precisao": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "suporte": 79
+        }
+      },
+      "confusao": [
+        [
+          77,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          79,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          70,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          79
+        ]
+      ],
+      "confianca_media": 0.6964,
+      "confianca_min": 0.4033
+    },
+    "ld → le": {
+      "acuracia": 0.9921,
+      "acuracia_balanceada": 0.9911,
+      "f1_macro": 0.9909,
+      "kappa": 0.9892,
+      "auc_macro_ovr": 0.9929,
+      "por_classe": {
+        "normal": {
+          "precisao": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "suporte": 44
+        },
+        "desbalanceado_leve": {
+          "precisao": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "suporte": 27
+        },
+        "desbalanceado_medio": {
+          "precisao": 0.9643,
+          "recall": 1.0,
+          "f1": 0.9818,
+          "suporte": 27
+        },
+        "desbalanceado_pesado": {
+          "precisao": 1.0,
+          "recall": 0.9643,
+          "f1": 0.9818,
+          "suporte": 28
+        }
+      },
+      "confusao": [
+        [
+          44,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          27,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          27,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          27
+        ]
+      ],
+      "confianca_media": 0.7434,
+      "confianca_min": 0.4033
+    }
+  },
+  "f1_blocos_tempo": 1.0,
+  "comparacao_modelos": {
+    "Regressão logística": {
+      "le → ld": 0.8576,
+      "ld → le": 0.7744,
+      "média": 0.816
+    },
+    "Random Forest": {
+      "le → ld": 1.0,
+      "ld → le": 0.9909,
+      "média": 0.9955
+    },
+    "Extra Trees": {
+      "le → ld": 1.0,
+      "ld → le": 0.8864,
+      "média": 0.9432
+    },
+    "SVM-RBF": {
+      "le → ld": 0.6464,
+      "ld → le": 0.8235,
+      "média": 0.735
+    },
+    "Gradient Boosting": {
+      "le → ld": 0.6732,
+      "ld → le": 0.4365,
+      "média": 0.5548
+    }
+  },
+  "subconjuntos": {
+    "todas": {
+      "nº features": 77,
+      "le → ld": 1.0,
+      "ld → le": 0.9909,
+      "média": 0.9955
+    },
+    "ordens + razões + axial/radial": {
+      "nº features": 44,
+      "le → ld": 0.8069,
+      "ld → le": 0.8975,
+      "média": 0.8522
+    },
+    "ordens + razões + tempo": {
+      "nº features": 51,
+      "le → ld": 0.8584,
+      "ld → le": 0.945,
+      "média": 0.9017
+    },
+    "sem bandas e forma do espectro": {
+      "nº features": 53,
+      "le → ld": 0.9694,
+      "ld → le": 1.0,
+      "média": 0.9847
+    }
+  },
+  "sensibilidade_reparo": {
+    "sem reparo (bruto)": {
+      "janelas": 508,
+      "le → ld": 0.963,
+      "ld → le": 0.7721,
+      "média": 0.8676
+    },
+    "reparo com buraco máx. 16 amostras": {
+      "janelas": 412,
+      "le → ld": 1.0,
+      "ld → le": 0.9902,
+      "média": 0.9951
+    },
+    "reparo com buraco máx. 48 amostras (usado)": {
+      "janelas": 431,
+      "le → ld": 1.0,
+      "ld → le": 1.0,
+      "média": 1.0
+    },
+    "reparo com buraco máx. 128 amostras": {
+      "janelas": 511,
+      "le → ld": 1.0,
+      "ld → le": 1.0,
+      "média": 1.0
+    }
+  },
+  "oob_score_todas_janelas": 1.0,
+  "arvores": {
+    "profundidade_media": 3.9933,
+    "profundidade_max": 6,
+    "folhas_media": 6.24
+  },
+  "f1_entre_lados_10_sementes": {
+    "media": 0.9967,
+    "desvio": 0.0031,
+    "min": 0.9907,
+    "max": 1.0
+  },
+  "curva_n_arvores": {
+    "1": {
+      "le → ld": 0.6883,
+      "ld → le": 0.6802,
+      "media": 0.6843,
+      "desvio": 0.1034
+    },
+    "3": {
+      "le → ld": 0.7396,
+      "ld → le": 0.6879,
+      "media": 0.7137,
+      "desvio": 0.0815
+    },
+    "5": {
+      "le → ld": 0.8339,
+      "ld → le": 0.6864,
+      "media": 0.7601,
+      "desvio": 0.0909
+    },
+    "10": {
+      "le → ld": 0.8343,
+      "ld → le": 0.8155,
+      "media": 0.8249,
+      "desvio": 0.0808
+    },
+    "25": {
+      "le → ld": 0.9114,
+      "ld → le": 0.8453,
+      "media": 0.8784,
+      "desvio": 0.0917
+    },
+    "50": {
+      "le → ld": 0.9987,
+      "ld → le": 0.933,
+      "media": 0.9658,
+      "desvio": 0.0373
+    },
+    "100": {
+      "le → ld": 0.9939,
+      "ld → le": 0.9703,
+      "media": 0.9821,
+      "desvio": 0.0093
+    },
+    "300": {
+      "le → ld": 0.9959,
+      "ld → le": 0.9963,
+      "media": 0.9961,
+      "desvio": 0.0022
+    },
+    "500": {
+      "le → ld": 1.0,
+      "ld → le": 1.0,
+      "media": 1.0,
+      "desvio": 0.0
+    }
+  },
+  "max_features": {
+    "sqrt (padrão)": 0.9955,
+    "log2": 0.9932,
+    "0,5": 0.9937,
+    "todas (bagging)": 0.9983
+  },
+  "arvore_unica": {
+    "le → ld": 0.1029,
+    "ld → le": 0.6539
+  },
+  "pca_variancia": [
+    0.387,
+    0.1441
+  ],
+  "importancia_top10": {
+    "centroid_x": 0.0847,
+    "b10_50_x": 0.0794,
+    "rms_x": 0.0676,
+    "hf_x": 0.0636,
+    "o1_x": 0.0595,
+    "o1_y": 0.0518,
+    "rms_y": 0.0482,
+    "o2_x": 0.0445,
+    "hf_z": 0.0412,
+    "r2_y": 0.0401
+  },
+  "importancia_familia": {
+    "forma do espectro": 0.293,
+    "ordens": 0.245,
+    "tempo": 0.2268,
+    "bandas": 0.1566,
+    "razões": 0.0773,
+    "axial/radial": 0.0013
+  },
+  "inferencia_ms_janela": 29.0014
+}
